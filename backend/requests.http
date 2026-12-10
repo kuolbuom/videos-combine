@@ -1,0 +1,20 @@
+### Get all videos
+GET http://localhost:3001/api/videos
+### Upload video
+POST http://localhost:3001/api/videos/upload
+Content-Type: multipart/form-data; boundary=MyBoundary
+
+--MyBoundary
+Content-Disposition: form-data; name="title"
+
+My First Video
+--MyBoundary
+Content-Disposition: form-data; name="description"
+
+Testing my first video upload
+--MyBoundary
+Content-Disposition: form-data; name="video"; filename="sample.mp4"
+Content-Type: video/mp4
+
+< ./sample.mp4
+--MyBoundary--

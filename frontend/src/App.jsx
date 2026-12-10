@@ -1,0 +1,467 @@
+import { useEffect, useRef, useState } from "react";
+import axios from "axios";
+import EditorWorkspace from "./EditorWorkspace";
+import "./App.css";
+import "./App.css";
+
+const API_URL = "http://localhost:3001";
+
+// Video preview component
+function VideoPreview({ preview }) {
+  if (!preview) return null;
+
+  return (
+    <div>
+      <h3>Video Preview</h3>
+      <video src={preview} controls width="400" />
+    </div>
+  );
+}
+
+// Image preview component
+function ImagePreview({ preview }) {
+  if (!preview) return null;
+
+  return (
+    <div>
+      <h3>Image Preview</h3>
+      <img src={preview} alt="Selected preview" width="300" />
+    </div>
+  );
+}
+
+// Main application
+function App() {
+  // Image states
+  const [images, setImages] = useState([]);
+  const [image, setImage] = useState(null);
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const [imagePreview, setImagePreview] = useState("");
+  const imagePreviewUrl = useRef("");
+
+  // Video states
+  const [videos, setVideos] = useState([]);
+  const [video, setVideo] = useState(null);
+  const [videoTitle, setVideoTitle] = useState("");
+  const [videoDescription, setVideoDescription] = useState("");
+  const [videoUploading, setVideoUploading] = useState(false);
+  const [videoPreview, setVideoPreview] = useState("");
+  const videoPreviewUrl = useRef("");
+
+  // Audio states
+  const [audios, setAudios] = useState([]);
+  const [audio, setAudio] = useState(null);
+  const [audioTitle, setAudioTitle] = useState("");
+  const [audioDescription, setAudioDescription] = useState("");
+  const [audioUploading, setAudioUploading] = useState(false);
+  const [loadingLibrary, setLoadingLibrary] = useState(false);
+
+  // Shared message state
+  const [message, setMessage] = useState("");
+
+  useEffect(
+    () => () => {
+      if (imagePreviewUrl.current) {
+        URL.revokeObjectURL(imagePreviewUrl.current);
+      }
+      if (videoPreviewUrl.current) {
+        URL.revokeObjectURL(videoPreviewUrl.current);
+      }
+    },
+    [],
+  );
+
+  const handleLoadSavedMedia = async () => {
+    try {
+      setLoadingLibrary(true);
+      const [imageResponse, videoResponse, audioResponse] = await Promise.all([
+        axios.get(`${API_URL}/api/images`),
+        axios.get(`${API_URL}/api/videos`),
+        axios.get(`${API_URL}/api/audio`),
+      ]);
+      setImages(imageResponse.data);
+      setVideos(videoResponse.data);
+      setAudios(audioResponse.data);
+      setMessage("");
+    } catch (error) {
+      console.error("Could not load saved media:", error);
+      setMessage("Could not load saved media. Please try again.");
+    } finally {
+      setLoadingLibrary(false);
+    }
+  };
+
+  const startNewProject = () => {
+    setImages([]);
+    setVideos([]);
+    setAudios([]);
+    setMessage("");
+  };
+
+  // Handle image selection
+  const handleImageChange = (event) => {
+    const selectedImage = event.target.files[0];
+
+    if (selectedImage) {
+      setImage(selectedImage);
+      if (imagePreviewUrl.current) {
+        URL.revokeObjectURL(imagePreviewUrl.current);
+      }
+      imagePreviewUrl.current = URL.createObjectURL(selectedImage);
+      setImagePreview(imagePreviewUrl.current);
+      setMessage("");
+    }
+  };
+
+  // Handle video selection
+  const handleVideoChange = (event) => {
+    const selectedVideo = event.target.files[0];
+
+    if (selectedVideo) {
+      setVideo(selectedVideo);
+      if (videoPreviewUrl.current) {
+        URL.revokeObjectURL(videoPreviewUrl.current);
+      }
+      videoPreviewUrl.current = URL.createObjectURL(selectedVideo);
+      setVideoPreview(videoPreviewUrl.current);
+      setMessage("");
+    }
+  };
+
+  // Handle audio selection
+  const handleAudioChange = (event) => {
+    const selectedAudio = event.target.files[0];
+
+    if (selectedAudio) {
+      setAudio(selectedAudio);
+      setMessage("");
+    }
+  };
+
+  // Handle image upload
+  const handleUpload = async (event) => {
+    event.preventDefault();
+
+    if (!image) {
+      setMessage("Please choose an image first.");
+      return;
+    }
+
+    const formData = new FormData();
+
+    formData.append("title", title);
+    formData.append("description", description);
+    formData.append("image", image);
+
+    try {
+      setUploading(true);
+      setMessage("Uploading image...");
+
+      const response = await axios.post(
+        `${API_URL}/api/images/upload`,
+        formData,
+      );
+
+      setImages((previousImages) => [response.data, ...previousImages]);
+
+      setImage(null);
+      setTitle("");
+      setDescription("");
+      if (imagePreviewUrl.current) {
+        URL.revokeObjectURL(imagePreviewUrl.current);
+        imagePreviewUrl.current = "";
+      }
+      setImagePreview("");
+      event.target.reset();
+
+      setMessage("Image successfully uploaded!");
+    } catch (error) {
+      console.error("Image upload error:", error);
+      setMessage(error.response?.data?.error || "Image upload failed.");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  // Handle video upload
+  const handleVideoUpload = async (event) => {
+    event.preventDefault();
+
+    if (!video) {
+      setMessage("Please choose a video first.");
+      return;
+    }
+
+    const formData = new FormData();
+
+    formData.append("title", videoTitle);
+    formData.append("description", videoDescription);
+    formData.append("video", video);
+
+    try {
+      setVideoUploading(true);
+      setMessage("Uploading video...");
+
+      const response = await axios.post(
+        `${API_URL}/api/videos/upload`,
+        formData,
+      );
+
+      setVideos((previousVideos) => [response.data, ...previousVideos]);
+
+      setVideo(null);
+      setVideoTitle("");
+      setVideoDescription("");
+      if (videoPreviewUrl.current) {
+        URL.revokeObjectURL(videoPreviewUrl.current);
+        videoPreviewUrl.current = "";
+      }
+      setVideoPreview("");
+      event.target.reset();
+
+      setMessage("Video successfully uploaded!");
+    } catch (error) {
+      console.error("Video upload error:", error);
+      setMessage(error.response?.data?.error || "Video upload failed.");
+    } finally {
+      setVideoUploading(false);
+    }
+  };
+
+  // Handle audio upload
+  const handleAudioUpload = async (event) => {
+    event.preventDefault();
+
+    if (!audio) {
+      setMessage("Please choose an audio file first.");
+      return;
+    }
+
+    const formData = new FormData();
+
+    formData.append("title", audioTitle);
+    formData.append("description", audioDescription);
+    formData.append("audio", audio);
+
+    try {
+      setAudioUploading(true);
+      setMessage("Uploading audio...");
+
+      const response = await axios.post(
+        `${API_URL}/api/audio/upload`,
+        formData,
+      );
+
+      setAudios((previousAudios) => [response.data, ...previousAudios]);
+
+      setAudio(null);
+      setAudioTitle("");
+      setAudioDescription("");
+      event.target.reset();
+
+      setMessage("Audio successfully uploaded!");
+    } catch (error) {
+      console.error("Audio upload error:", error);
+      setMessage(error.response?.data?.error || "Audio upload failed.");
+    } finally {
+      setAudioUploading(false);
+    }
+  };
+
+  return (
+    <div className="app-shell">
+      <header className="app-header">
+        <div>
+          <h1>Media Studio</h1>
+          <p>Bring your images, videos, and audio together.</p>
+        </div>
+      </header>
+
+      <details className="upload-panel">
+        <summary>Upload images, videos, or audio</summary>
+        <div className="upload-forms">
+          {/* IMAGE UPLOAD SECTION */}
+          <section>
+            <h2>Upload an Image</h2>
+
+            <form onSubmit={handleUpload}>
+              <div>
+                <label htmlFor="imageTitle">Image Title</label>
+                <br />
+
+                <input
+                  id="imageTitle"
+                  type="text"
+                  placeholder="Enter image title"
+                  value={title}
+                  onChange={(event) => setTitle(event.target.value)}
+                  required
+                />
+              </div>
+
+              <br />
+
+              <div>
+                <label htmlFor="imageDescription">Image Description</label>
+                <br />
+
+                <textarea
+                  id="imageDescription"
+                  placeholder="Enter image description"
+                  value={description}
+                  onChange={(event) => setDescription(event.target.value)}
+                />
+              </div>
+
+              <br />
+
+              <div>
+                <label htmlFor="image">Choose an image</label>
+                <br />
+
+                <input
+                  id="image"
+                  type="file"
+                  accept="image/*"
+                  onChange={handleImageChange}
+                />
+              </div>
+
+              {image && <ImagePreview preview={imagePreview} />}
+
+              <br />
+
+              <button type="submit" disabled={!image || uploading}>
+                {uploading ? "Uploading..." : "Upload Image"}
+              </button>
+            </form>
+          </section>
+
+          {/* VIDEO UPLOAD SECTION */}
+          <section>
+            <h2>Upload a Video</h2>
+
+            <form onSubmit={handleVideoUpload}>
+              <div>
+                <label htmlFor="videoTitle">Video Title</label>
+                <br />
+
+                <input
+                  id="videoTitle"
+                  type="text"
+                  placeholder="Enter video title"
+                  value={videoTitle}
+                  onChange={(event) => setVideoTitle(event.target.value)}
+                  required
+                />
+              </div>
+
+              <br />
+
+              <div>
+                <label htmlFor="videoDescription">Video Description</label>
+                <br />
+
+                <textarea
+                  id="videoDescription"
+                  placeholder="Enter video description"
+                  value={videoDescription}
+                  onChange={(event) => setVideoDescription(event.target.value)}
+                />
+              </div>
+
+              <br />
+
+              <div>
+                <label htmlFor="video">Choose a video</label>
+                <br />
+
+                <input
+                  id="video"
+                  type="file"
+                  accept="video/mp4,video/webm,video/ogg"
+                  onChange={handleVideoChange}
+                />
+              </div>
+
+              {video && <VideoPreview preview={videoPreview} />}
+
+              <br />
+
+              <button type="submit" disabled={!video || videoUploading}>
+                {videoUploading ? "Uploading..." : "Upload Video"}
+              </button>
+            </form>
+          </section>
+
+          {/* AUDIO UPLOAD SECTION */}
+          <section>
+            <h2>Upload Audio</h2>
+
+            <form onSubmit={handleAudioUpload}>
+              <div>
+                <label htmlFor="audioTitle">Audio Title</label>
+                <br />
+                <input
+                  id="audioTitle"
+                  type="text"
+                  placeholder="Enter audio title"
+                  value={audioTitle}
+                  onChange={(event) => setAudioTitle(event.target.value)}
+                  required
+                />
+              </div>
+
+              <br />
+
+              <div>
+                <label htmlFor="audioDescription">Audio Description</label>
+                <br />
+                <textarea
+                  id="audioDescription"
+                  placeholder="Enter audio description"
+                  value={audioDescription}
+                  onChange={(event) => setAudioDescription(event.target.value)}
+                />
+              </div>
+
+              <br />
+
+              <div>
+                <label htmlFor="audio">Choose an audio file</label>
+                <br />
+                <input
+                  id="audio"
+                  type="file"
+                  accept="audio/*"
+                  onChange={handleAudioChange}
+                />
+              </div>
+
+              <br />
+
+              <button type="submit" disabled={!audio || audioUploading}>
+                {audioUploading ? "Uploading..." : "Upload Audio"}
+              </button>
+            </form>
+          </section>
+        </div>
+      </details>
+
+      {message && <p className="upload-message">{message}</p>}
+
+      <EditorWorkspace
+        images={images}
+        videos={videos}
+        audios={audios}
+        onLoadSavedMedia={handleLoadSavedMedia}
+        isLoadingLibrary={loadingLibrary}
+        onNewProject={startNewProject}
+      />
+    </div>
+  );
+}
+
+export default App;

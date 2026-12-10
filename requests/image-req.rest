@@ -1,0 +1,47 @@
+GET http://localhost:3001/api/audio
+
+
+POST http://localhost:3001/api/audio/upload
+Content-Type: multipart/form-data; boundary=----AudioBoundary
+
+------AudioBoundary
+Content-Disposition: form-data; name="title"
+
+My Background Music
+------AudioBoundary
+Content-Disposition: form-data; name="description"
+
+Music for my video status
+------AudioBoundary
+Content-Disposition: form-data; name="audio"; filename="music.mp3"
+Content-Type: audio/mpeg
+
+< ../music.mp3
+------AudioBoundary--
+
+
+# POST http://localhost:3001/api/videos/upload
+
+
+
+# ### Upload an image
+# ### Get all images
+# GET http://localhost:3001/api/images
+
+# # POST http://localhost:3001/api/images/upload
+# Content-Type: multipart/form-data; boundary=MyBoundary
+
+# --MyBoundary
+# Content-Disposition: form-data; name="title"
+
+# My first image
+# --MyBoundary
+# Content-Disposition: form-data; name="description"
+
+# Testing my first image upload
+# --MyBoundary
+# Content-Disposition: form-data; name="image"; filename="sample.jpg"
+# Content-Type: image/jpeg
+
+# < ./sample.jpg
+# --MyBoundary--
