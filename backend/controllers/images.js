@@ -1,4 +1,10 @@
 const Image = require("../models/images");
+const createMediaManagement = require("../utils/mediaManagement");
+
+const {
+  updateMedia: updateImage,
+  deleteMedia: deleteImage,
+} = createMediaManagement(Image, "");
 
 // Upload an image
 const uploadImage = async (req, res) => {
@@ -51,4 +57,6 @@ const getImages = async (req, res) => {
 module.exports = {
   uploadImage,
   getImages,
+  updateImage,
+  deleteImage,
 };

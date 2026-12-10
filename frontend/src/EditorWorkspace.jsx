@@ -1,6 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 const API_URL = "http://localhost:3001";
+const TRANSITION_DURATION = 0.15;
+const TRANSITION_OPTIONS = [
+  { value: "cut", label: "Cut" },
+  { value: "fade", label: "Fade" },
+  { value: "dissolve", label: "Dissolve" },
+  { value: "wipeleft", label: "Wipe left" },
+  { value: "slideleft", label: "Slide left" },
+];
+
+const getTransitionKey = (fromClipId, toClipId) =>
+  `${fromClipId}::${toClipId}`;
 
 const getMediaUrl = (type, asset) => {
   const folder = type === "video" ? "uploads/videos" : "uploads";
@@ -13,14 +24,18 @@ function EditorWorkspace({
   audios,
   onLoadSavedMedia,
   isLoadingLibrary,
+  onUpdateMedia,
+  onDeleteMedia,
   onNewProject,
 }) {
   const [timeline, setTimeline] = useState([]);
+  const [transitions, setTransitions] = useState({});
   const [activeClipId, setActiveClipId] = useState("");
   const [soundtrackId, setSoundtrackId] = useState("");
   const [soundtrackOffset, setSoundtrackOffset] = useState(0);
   const [hasStartedSequence, setHasStartedSequence] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [previewTransition, setPreviewTransition] = useState(null);
   const [previewError, setPreviewError] = useState("");
   const [exportError, setExportError] = useState("");
   const [exportMessage, setExportMessage] = useState("");
@@ -28,15 +43,30 @@ function EditorWorkspace({
   const [cropByClip, setCropByClip] = useState({});
   const [captions, setCaptions] = useState([]);
   const [captionError, setCaptionError] = useState(null);
+  const [editingAssetKey, setEditingAssetKey] = useState("");
+  const [editingAssetTitle, setEditingAssetTitle] = useState("");
+  const [editingAssetDescription, setEditingAssetDescription] = useState("");
+  const [assetActionKey, setAssetActionKey] = useState("");
   const [clipPlayback, setClipPlayback] = useState({ clipId: "", time: 0 });
   const [activeVideoSlot, setActiveVideoSlot] = useState(0);
-  const videoRef = useRef(null);
-  const preloadVideoRef = useRef(null);
+  const videoPlayersRef = useRef([null, null]);
+  const videoPlayerRefCallbacks = [
+    useCallback((player) => {
+      videoPlayersRef.current[0] = player;
+    }, []),
+    useCallback((player) => {
+      videoPlayersRef.current[1] = player;
+    }, []),
+  ];
   const audioRef = useRef(null);
+  const previewTransitionTimerRef = useRef(null);
   const manuallySizedClipsRef = useRef(new Set());
   const imageElapsedAtRef = useRef(0);
   const pendingSoundtrackSeekRef = useRef(null);
   const videoEndTimerRef = useRef(null);
+  const pauseVideoPlayers = () => {
+    videoPlayersRef.current.forEach((player) => player?.pause());
+  };
   const defaultCrop = { top: 0, right: 0, bottom: 0, left: 0 };
 
   const assetGroups = [
@@ -48,13 +78,28 @@ function EditorWorkspace({
     (clip) => clip.id === activeClipId,
   );
   const activeClip = timeline[activeClipIndex];
+  const nextClip = timeline[activeClipIndex + 1];
+  const activeTransitionType =
+    activeClip && nextClip
+      ? transitions[getTransitionKey(activeClip.id, nextClip.id)] || "cut"
+      : "cut";
+  const activeClipPlaybackDuration = activeClip
+    ? activeClip.duration -
+      (activeTransitionType === "cut" ? 0 : TRANSITION_DURATION)
+    : 0;
   const activeVideoClip = activeClip?.type === "video" ? activeClip : null;
   const nextVideoClip = timeline
     .slice(activeClipIndex + 1)
     .find((clip) => clip.type === "video");
-  const videoPlayerClips = [0, 1].map((slot) =>
-    slot === activeVideoSlot ? activeVideoClip : nextVideoClip,
-  );
+  const videoPlayerClips = [0, 1].map((slot) => {
+    if (
+      previewTransition?.fromSlot === slot &&
+      previewTransition.fromClip.type === "video"
+    ) {
+      return previewTransition.fromClip;
+    }
+    return slot === activeVideoSlot ? activeVideoClip : nextVideoClip;
+  });
   const soundtrack = audios.find((item) => item._id === soundtrackId);
   const activeCrop = activeClip
     ? cropByClip[activeClip.id] || defaultCrop
@@ -74,13 +119,28 @@ function EditorWorkspace({
     (latestEnd, caption) => Math.max(latestEnd, caption.end),
     0,
   );
+  const transitionCrop = previewTransition?.fromClip.type === "image"
+    ? cropByClip[previewTransition.fromClip.id] || defaultCrop
+    : defaultCrop;
 
   const getClipStartTime = useCallback(
     (index, clips = timeline) =>
       clips
         .slice(0, index)
-        .reduce((elapsed, clip) => elapsed + clip.duration, 0),
-    [timeline],
+        .reduce((elapsed, clip, clipIndex) => {
+          const nextClip = clips[clipIndex + 1];
+          const transitionType =
+            nextClip &&
+            transitions[getTransitionKey(clip.id, nextClip.id)];
+          return (
+            elapsed +
+            clip.duration -
+            (transitionType && transitionType !== "cut"
+              ? TRANSITION_DURATION
+              : 0)
+          );
+        }, 0),
+    [timeline, transitions],
   );
 
   const seekSoundtrackTo = useCallback((time) => {
@@ -104,23 +164,63 @@ function EditorWorkspace({
     const nextClipIndex = activeClipIndex + 1;
     const nextClip = timeline[nextClipIndex];
     const nextClipId = nextClip.id;
+    const outgoingVideoPlayer = videoPlayersRef.current[activeVideoSlot];
+    const transitionType =
+      transitions[getTransitionKey(activeClip.id, nextClip.id)] || "cut";
+    if (previewTransitionTimerRef.current !== null) {
+      window.clearTimeout(previewTransitionTimerRef.current);
+      previewTransitionTimerRef.current = null;
+      videoPlayersRef.current[1 - activeVideoSlot]?.pause();
+    }
+    if (transitionType !== "cut") {
+      setPreviewTransition({
+        type: transitionType,
+        fromClip: activeClip,
+        fromSlot: activeVideoSlot,
+      });
+      previewTransitionTimerRef.current = window.setTimeout(() => {
+        if (activeClip.type === "video") outgoingVideoPlayer?.pause();
+        setPreviewTransition(null);
+        previewTransitionTimerRef.current = null;
+      }, TRANSITION_DURATION * 1000);
+    } else {
+      setPreviewTransition(null);
+    }
     if (nextClip.type === "video") {
-      setActiveVideoSlot((slot) => 1 - slot);
+      const nextVideoSlot = 1 - activeVideoSlot;
+      const nextVideoPlayer = videoPlayersRef.current[nextVideoSlot];
+      setActiveVideoSlot(nextVideoSlot);
+      if (isPlaying) {
+        nextVideoPlayer?.play().catch(() => {
+          setPreviewError("Your browser could not play this video.");
+          setIsPlaying(false);
+        });
+      }
     }
     setClipPlayback({ clipId: nextClipId, time: 0 });
     setActiveClipId(nextClipId);
-  }, [activeClipIndex, timeline]);
+  }, [
+    activeClip,
+    activeClipIndex,
+    activeVideoSlot,
+    isPlaying,
+    timeline,
+    transitions,
+  ]);
 
   useEffect(() => {
     if (!isPlaying || activeClip?.type !== "image") return undefined;
 
     const timer = window.setTimeout(
       advancePreview,
-      activeClip.duration * 1000,
+      activeClipPlaybackDuration * 1000,
     );
     const startedAt = Date.now() - imageElapsedAtRef.current * 1000;
     const progressTimer = window.setInterval(() => {
-      const time = Math.min(activeClip.duration, (Date.now() - startedAt) / 1000);
+      const time = Math.min(
+        activeClipPlaybackDuration,
+        (Date.now() - startedAt) / 1000,
+      );
       imageElapsedAtRef.current = time;
       setClipPlayback({
         clipId: activeClip.id,
@@ -132,7 +232,12 @@ function EditorWorkspace({
       window.clearTimeout(timer);
       window.clearInterval(progressTimer);
     };
-  }, [activeClip, advancePreview, isPlaying]);
+  }, [
+    activeClip,
+    activeClipPlaybackDuration,
+    advancePreview,
+    isPlaying,
+  ]);
 
   useEffect(
     () => () => {
@@ -141,11 +246,21 @@ function EditorWorkspace({
         videoEndTimerRef.current = null;
       }
     },
-    [activeClip?.duration, activeClipId, isPlaying],
+    [activeClip?.duration, activeClipId, activeClipPlaybackDuration, isPlaying],
+  );
+
+  useEffect(
+    () => () => {
+      if (previewTransitionTimerRef.current !== null) {
+        window.clearTimeout(previewTransitionTimerRef.current);
+        previewTransitionTimerRef.current = null;
+      }
+    },
+    [],
   );
 
   useEffect(() => {
-    const player = videoRef.current;
+    const player = videoPlayersRef.current[activeVideoSlot];
     if (!player) return;
 
     if (!isPlaying || activeClip?.type !== "video") {
@@ -157,7 +272,7 @@ function EditorWorkspace({
       setPreviewError("Your browser could not play this video.");
       setIsPlaying(false);
     });
-  }, [activeClip?.type, activeClipId, isPlaying]);
+  }, [activeClip?.type, activeClipId, activeVideoSlot, isPlaying]);
 
   useEffect(() => {
     const player = audioRef.current;
@@ -240,6 +355,8 @@ function EditorWorkspace({
       reordered[index],
     ];
     setIsPlaying(false);
+    clearPreviewTransition();
+    pauseVideoPlayers();
     setTimeline(reordered);
     if (hasStartedSequence) {
       const activeIndexAfterMove = reordered.findIndex(
@@ -258,7 +375,18 @@ function EditorWorkspace({
     const removedClipId = timeline[index].id;
     manuallySizedClipsRef.current.delete(removedClipId);
     setIsPlaying(false);
+    clearPreviewTransition();
+    pauseVideoPlayers();
     setTimeline(remaining);
+    setTransitions((current) =>
+      Object.fromEntries(
+        Object.entries(current).filter(
+          ([key]) =>
+            !key.startsWith(`${removedClipId}::`) &&
+            !key.endsWith(`::${removedClipId}`),
+        ),
+      ),
+    );
     setCropByClip((current) => {
       const next = { ...current };
       delete next[removedClipId];
@@ -292,10 +420,25 @@ function EditorWorkspace({
     }
   };
 
-  const resetEditor = () => {
+  const clearPreviewTransition = () => {
+    if (previewTransitionTimerRef.current !== null) {
+      window.clearTimeout(previewTransitionTimerRef.current);
+      previewTransitionTimerRef.current = null;
+    }
+    setPreviewTransition(null);
+  };
+
+  const pausePreview = () => {
     setIsPlaying(false);
+    clearPreviewTransition();
+    pauseVideoPlayers();
+  };
+
+  const resetEditor = () => {
+    pausePreview();
     imageElapsedAtRef.current = 0;
     setTimeline([]);
+    setTransitions({});
     manuallySizedClipsRef.current.clear();
     setActiveClipId("");
     setActiveVideoSlot(0);
@@ -388,7 +531,7 @@ function EditorWorkspace({
   };
 
   const handleExport = async () => {
-    setIsPlaying(false);
+    pausePreview();
     setIsExporting(true);
     setExportError("");
     setExportMessage("");
@@ -409,6 +552,15 @@ function EditorWorkspace({
         filename: clip.asset.filename,
         duration: clip.duration,
       })),
+      transitions: timeline.slice(0, -1).map((clip, index) => {
+        const nextClip = timeline[index + 1];
+        return {
+          fromClipId: clip.id,
+          toClipId: nextClip.id,
+          type:
+            transitions[getTransitionKey(clip.id, nextClip.id)] || "cut",
+        };
+      }),
       soundtrack: soundtrack?.filename || null,
       soundtrackOffset: exportSoundtrackOffset,
       captions,
@@ -487,11 +639,12 @@ function EditorWorkspace({
 
   const selectClip = (clip) => {
     setIsPlaying(false);
+    clearPreviewTransition();
     imageElapsedAtRef.current = 0;
     setClipPlayback({ clipId: clip.id, time: 0 });
-    videoRef.current?.pause();
-    preloadVideoRef.current?.pause();
-    if (videoRef.current) videoRef.current.currentTime = 0;
+    pauseVideoPlayers();
+    const currentVideoPlayer = videoPlayersRef.current[activeVideoSlot];
+    if (currentVideoPlayer) currentVideoPlayer.currentTime = 0;
     setPreviewError("");
     if (clip.type === "video" && nextVideoClip?.id === clip.id) {
       setActiveVideoSlot((slot) => 1 - slot);
@@ -502,6 +655,54 @@ function EditorWorkspace({
       seekSoundtrackTo(
         soundtrackOffset + getClipStartTime(clipIndex),
       );
+    }
+  };
+
+  const saveMediaDetails = async (type, asset) => {
+    const assetKey = `${type}:${asset._id}`;
+    setAssetActionKey(assetKey);
+    try {
+      const updatedAsset = await onUpdateMedia(type, asset._id, {
+        title: editingAssetTitle.trim(),
+        description: editingAssetDescription.trim(),
+      });
+      if (!updatedAsset) return;
+
+      setTimeline((current) =>
+        current.map((clip) =>
+          clip.id === assetKey ? { ...clip, asset: updatedAsset } : clip,
+        ),
+      );
+      setEditingAssetKey("");
+    } finally {
+      setAssetActionKey("");
+    }
+  };
+
+  const deleteLibraryAsset = async (type, asset) => {
+    if (!window.confirm(`Delete "${asset.title}" from the media library?`)) {
+      return;
+    }
+
+    const assetKey = `${type}:${asset._id}`;
+    pausePreview();
+    setAssetActionKey(assetKey);
+    try {
+      const result = await onDeleteMedia(type, asset._id);
+      if (!result) return;
+
+      const clipIndex = timeline.findIndex((clip) => clip.id === assetKey);
+      if (clipIndex >= 0) removeClip(clipIndex);
+
+      if (type === "audio" && soundtrackId === asset._id) {
+        setSoundtrackId("");
+        setSoundtrackOffset(0);
+        setHasStartedSequence(false);
+        pendingSoundtrackSeekRef.current = null;
+      }
+      setEditingAssetKey("");
+    } finally {
+      setAssetActionKey("");
     }
   };
 
@@ -577,6 +778,8 @@ function EditorWorkspace({
                     const alreadyAdded = timeline.some(
                       (clip) => clip.id === clipId,
                     );
+                    const isEditingAsset = editingAssetKey === clipId;
+                    const isAssetBusy = assetActionKey === clipId;
 
                     return (
                       <li className="asset-item" key={asset._id}>
@@ -587,46 +790,144 @@ function EditorWorkspace({
                               ? "VID"
                               : "AUD"}
                         </div>
-                        <div className="asset-info">
-                          <span className="asset-title">{asset.title}</span>
-                          <span className="asset-description">
-                            {asset.description || group.label.slice(0, -1)}
-                          </span>
+                        <div className="asset-content">
+                          {isEditingAsset ? (
+                            <form
+                              className="asset-edit-form"
+                              onSubmit={(event) => {
+                                event.preventDefault();
+                                void saveMediaDetails(group.type, asset);
+                              }}
+                            >
+                              <label>
+                                Title
+                                <input
+                                  autoFocus
+                                  required
+                                  value={editingAssetTitle}
+                                  onChange={(event) =>
+                                    setEditingAssetTitle(event.target.value)
+                                  }
+                                />
+                              </label>
+                              <label>
+                                Description
+                                <textarea
+                                  value={editingAssetDescription}
+                                  onChange={(event) =>
+                                    setEditingAssetDescription(
+                                      event.target.value,
+                                    )
+                                  }
+                                />
+                              </label>
+                              <div className="asset-edit-actions">
+                                <button
+                                  className="small-button selected"
+                                  type="submit"
+                                  disabled={assetActionKey !== ""}
+                                >
+                                  {isAssetBusy ? "Saving..." : "Save"}
+                                </button>
+                                <button
+                                  className="small-button"
+                                  type="button"
+                                  disabled={assetActionKey !== ""}
+                                  onClick={() => setEditingAssetKey("")}
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </form>
+                          ) : (
+                            <>
+                              <div className="asset-main-row">
+                                <div className="asset-info">
+                                  <span className="asset-title">
+                                    {asset.title}
+                                  </span>
+                                  <span className="asset-description">
+                                    {asset.description ||
+                                      group.label.slice(0, -1)}
+                                  </span>
+                                </div>
+                                {group.type === "audio" ? (
+                                  <button
+                                    className={
+                                      soundtrackId === asset._id
+                                        ? "small-button selected"
+                                        : "small-button"
+                                    }
+                                    type="button"
+                                    disabled={assetActionKey !== ""}
+                                    onClick={() => {
+                                      pausePreview();
+                                      setHasStartedSequence(false);
+                                      setSoundtrackOffset(0);
+                                      pendingSoundtrackSeekRef.current = null;
+                                      setSoundtrackId(
+                                        soundtrackId === asset._id
+                                          ? ""
+                                          : asset._id,
+                                      );
+                                    }}
+                                    aria-label={`${
+                                      soundtrackId === asset._id
+                                        ? "Remove"
+                                        : "Use"
+                                    } ${asset.title} as soundtrack`}
+                                  >
+                                    {soundtrackId === asset._id
+                                      ? "Selected"
+                                      : "Use"}
+                                  </button>
+                                ) : (
+                                  <button
+                                    className="small-button"
+                                    type="button"
+                                    onClick={() =>
+                                      addClip(group.type, asset)
+                                    }
+                                    disabled={
+                                      alreadyAdded || assetActionKey !== ""
+                                    }
+                                    aria-label={`Add ${asset.title} to storyboard`}
+                                  >
+                                    {alreadyAdded ? "Added" : "Add"}
+                                  </button>
+                                )}
+                              </div>
+                              <div className="asset-management-actions">
+                                <button
+                                  className="small-button"
+                                  type="button"
+                                  disabled={assetActionKey !== ""}
+                                  onClick={() => {
+                                    setEditingAssetKey(clipId);
+                                    setEditingAssetTitle(asset.title);
+                                    setEditingAssetDescription(
+                                      asset.description || "",
+                                    );
+                                  }}
+                                  aria-label={`Edit ${asset.title}`}
+                                >
+                                  Edit
+                                </button>
+                                <button
+                                  className="small-button danger-button"
+                                  type="button"
+                                  disabled={assetActionKey !== ""}
+                                  onClick={() =>
+                                    void deleteLibraryAsset(group.type, asset)
+                                  }
+                                  aria-label={`Delete ${asset.title}`}
+                                >
+                                  {isAssetBusy ? "Deleting..." : "Delete"}
+                                </button>
+                              </div>
+                            </>
+                          )}
                         </div>
-                        {group.type === "audio" ? (
-                          <button
-                            className={
-                              soundtrackId === asset._id
-                                ? "small-button selected"
-                                : "small-button"
-                            }
-                            type="button"
-                            onClick={() => {
-                              setIsPlaying(false);
-                              setHasStartedSequence(false);
-                              setSoundtrackOffset(0);
-                              pendingSoundtrackSeekRef.current = null;
-                              setSoundtrackId(
-                                soundtrackId === asset._id ? "" : asset._id,
-                              );
-                            }}
-                            aria-label={`${
-                              soundtrackId === asset._id ? "Remove" : "Use"
-                            } ${asset.title} as soundtrack`}
-                          >
-                            {soundtrackId === asset._id ? "Selected" : "Use"}
-                          </button>
-                        ) : (
-                          <button
-                            className="small-button"
-                            type="button"
-                            onClick={() => addClip(group.type, asset)}
-                            disabled={alreadyAdded}
-                            aria-label={`Add ${asset.title} to storyboard`}
-                          >
-                            {alreadyAdded ? "Added" : "Add"}
-                          </button>
-                        )}
                       </li>
                     );
                   })}
@@ -672,12 +973,19 @@ function EditorWorkspace({
             {videoPlayerClips.map((clip, slot) => {
               const isActivePlayer =
                 activeClip?.type === "video" && slot === activeVideoSlot;
+              const isOutgoingPlayer =
+                previewTransition?.fromSlot === slot &&
+                previewTransition.fromClip.type === "video";
               return (
                 <video
                   key={slot}
-                  ref={slot === activeVideoSlot ? videoRef : preloadVideoRef}
+                  ref={videoPlayerRefCallbacks[slot]}
                   className={
-                    isActivePlayer ? "preview-media" : "media-preloader"
+                    isActivePlayer
+                      ? "preview-media"
+                      : isOutgoingPlayer
+                        ? `media-transition-outgoing transition-outgoing-${previewTransition.type}`
+                        : "media-preloader"
                   }
                   src={clip ? getMediaUrl("video", clip.asset) : undefined}
                   preload="auto"
@@ -689,16 +997,16 @@ function EditorWorkspace({
                   onEnded={(event) => {
                     if (!isActivePlayer || !activeClip) return;
                     const endedAt = event.currentTarget.currentTime;
-                    if (isPlaying && endedAt < activeClip.duration) {
+                    if (isPlaying && endedAt < activeClipPlaybackDuration) {
                       setClipPlayback({ clipId: activeClip.id, time: endedAt });
                       const startedAt = Date.now() - endedAt * 1000;
                       videoEndTimerRef.current = window.setInterval(() => {
                         const time = Math.min(
-                          activeClip.duration,
+                          activeClipPlaybackDuration,
                           (Date.now() - startedAt) / 1000,
                         );
                         setClipPlayback({ clipId: activeClip.id, time });
-                        if (time >= activeClip.duration) {
+                        if (time >= activeClipPlaybackDuration) {
                           window.clearInterval(videoEndTimerRef.current);
                           videoEndTimerRef.current = null;
                           advancePreview();
@@ -712,7 +1020,7 @@ function EditorWorkspace({
                     if (!isActivePlayer || !activeClip) return;
                     const time = event.currentTarget.currentTime;
                     setClipPlayback({ clipId: activeClip.id, time });
-                    if (isPlaying && time >= activeClip.duration) {
+                    if (isPlaying && time >= activeClipPlaybackDuration) {
                       event.currentTarget.pause();
                       advancePreview();
                     }
@@ -728,6 +1036,17 @@ function EditorWorkspace({
                 />
               );
             })}
+            {previewTransition?.fromClip.type === "image" && (
+              <img
+                className={`preview-media media-transition-outgoing transition-outgoing-${previewTransition.type}`}
+                src={getMediaUrl("image", previewTransition.fromClip.asset)}
+                alt=""
+                aria-hidden="true"
+                style={{
+                  clipPath: `inset(${transitionCrop.top}% ${transitionCrop.right}% ${transitionCrop.bottom}% ${transitionCrop.left}%)`,
+                }}
+              />
+            )}
             {activeCaptions.length > 0 && (
               <div className="caption-overlay" aria-live="off">
                 {activeCaptions.map((caption) => (
@@ -820,7 +1139,7 @@ function EditorWorkspace({
                 className="primary-button"
                 type="button"
                 disabled={timeline.length === 0}
-                onClick={isPlaying ? () => setIsPlaying(false) : startPreview}
+                onClick={isPlaying ? pausePreview : startPreview}
               >
                 {isPlaying ? "Pause sequence" : "Play sequence"}
               </button>
@@ -894,7 +1213,7 @@ function EditorWorkspace({
                   className="small-button"
                   type="button"
                   onClick={() => {
-                    setIsPlaying(false);
+                    pausePreview();
                     setHasStartedSequence(false);
                     setSoundtrackOffset(0);
                     pendingSoundtrackSeekRef.current = null;
@@ -1102,6 +1421,36 @@ function EditorWorkspace({
                     </small>
                   </span>
                 </button>
+                {index < timeline.length - 1 && (
+                  <label className="transition-control">
+                    <span>To next</span>
+                    <select
+                      value={
+                        transitions[
+                          getTransitionKey(clip.id, timeline[index + 1].id)
+                        ] || "cut"
+                      }
+                      onChange={(event) => {
+                        const key = getTransitionKey(
+                          clip.id,
+                          timeline[index + 1].id,
+                        );
+                        setTransitions((current) => ({
+                          ...current,
+                          [key]: event.target.value,
+                        }));
+                      }}
+                      aria-label={`Transition from ${clip.asset.title} to ${timeline[index + 1].asset.title}`}
+                    >
+                      {TRANSITION_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                    <small>0.15s</small>
+                  </label>
+                )}
                 <div className="timeline-actions">
                   <button
                     className="icon-button"
@@ -1138,7 +1487,7 @@ function EditorWorkspace({
 
       <p className="export-note">
         MP4 export renders your clips, soundtrack, and timed text overlays into
-        a 720p video.
+        a 720p video. Selected transitions overlap clips by 0.15 seconds.
       </p>
     </main>
   );

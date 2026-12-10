@@ -256,8 +256,8 @@ button:disabled {
 
 .asset-item {
   display: grid;
-  grid-template-columns: 35px minmax(0, 1fr) auto;
-  align-items: center;
+  grid-template-columns: 35px minmax(0, 1fr);
+  align-items: start;
   gap: 9px;
   min-width: 0;
   padding: 8px;
@@ -268,8 +268,10 @@ button:disabled {
 
 .asset-type {
   display: grid;
+  grid-row: span 2;
   width: 34px;
   height: 34px;
+  margin-top: 2px;
   place-items: center;
   border-radius: 7px;
   background: #28233f;
@@ -278,8 +280,24 @@ button:disabled {
   font-weight: 800;
 }
 
+.asset-content {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.asset-main-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
 .asset-info {
   display: flex;
+  flex: 1;
   min-width: 0;
   flex-direction: column;
   gap: 2px;
@@ -301,6 +319,61 @@ button:disabled {
 .asset-description {
   color: #8793a7;
   font-size: 10px;
+}
+
+.asset-management-actions,
+.asset-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+.asset-management-actions .small-button {
+  min-width: 48px;
+  padding: 5px 7px;
+}
+
+.danger-button {
+  color: #e5a5a9;
+}
+
+.danger-button:hover:not(:disabled) {
+  border-color: #9e4f5c;
+  background: #3a2029;
+  color: #ffd5d8;
+}
+
+.asset-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.asset-edit-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: #aeb8c9;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.asset-edit-form input,
+.asset-edit-form textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 7px 8px;
+  border: 1px solid #343e4f;
+  border-radius: 6px;
+  background: #0c121c;
+  color: #e4e9f1;
+  font: inherit;
+  font-size: 11px;
+}
+
+.asset-edit-form textarea {
+  min-height: 56px;
+  resize: vertical;
 }
 
 .small-button {
@@ -378,6 +451,46 @@ button:disabled {
   width: 100%;
   height: 100%;
   object-fit: contain;
+}
+
+.media-transition-outgoing {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.transition-outgoing-fade,
+.transition-outgoing-dissolve {
+  animation: transition-fade-out 150ms linear forwards;
+}
+
+.transition-outgoing-wipeleft {
+  animation: transition-wipe-left 150ms linear forwards;
+}
+
+.transition-outgoing-slideleft {
+  animation: transition-slide-left 150ms ease-in forwards;
+}
+
+@keyframes transition-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes transition-wipe-left {
+  to {
+    clip-path: inset(0 100% 0 0);
+  }
+}
+
+@keyframes transition-slide-left {
+  to {
+    transform: translateX(-100%);
+  }
 }
 
 .image-crop-viewport {
@@ -717,6 +830,29 @@ button:disabled {
   font-size: 10px;
 }
 
+.transition-control {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #9ba6b7;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.transition-control select {
+  min-width: 90px;
+  padding: 5px 7px;
+  border: 1px solid #343e4f;
+  border-radius: 6px;
+  background: #0c121c;
+  color: #e4e9f1;
+  font: inherit;
+}
+
+.transition-control small {
+  color: #8793a7;
+}
+
 .timeline-index {
   color: #a99cff;
   font-family: var(--mono);
@@ -744,6 +880,13 @@ button:disabled {
 
 .remove-button {
   color: #e5a5a9;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .media-transition-outgoing {
+    animation: none;
+    opacity: 0;
+  }
 }
 
 .export-note {
@@ -831,5 +974,23 @@ button:disabled {
 
   .timeline-select strong {
     max-width: 190px;
+  }
+
+  .timeline-item {
+    flex-wrap: wrap;
+  }
+
+  .timeline-select {
+    flex: 1 1 190px;
+  }
+
+  .timeline-actions {
+    order: 2;
+    margin-left: auto;
+  }
+
+  .transition-control {
+    order: 3;
+    flex: 1 1 100%;
   }
 }

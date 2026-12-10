@@ -1,4 +1,10 @@
 const Audio = require("../models/audio");
+const createMediaManagement = require("../utils/mediaManagement");
+
+const {
+  updateMedia: updateAudio,
+  deleteMedia: deleteAudio,
+} = createMediaManagement(Audio, "");
 
 // Upload audio
 const uploadAudio = async (req, res) => {
@@ -55,4 +61,6 @@ const getAudios = async (req, res) => {
 module.exports = {
   uploadAudio,
   getAudios,
+  updateAudio,
+  deleteAudio,
 };

@@ -5,6 +5,16 @@ import "./App.css";
 import "./App.css";
 
 const API_URL = "http://localhost:3001";
+const MEDIA_ENDPOINTS = {
+  image: "images",
+  video: "videos",
+  audio: "audio",
+};
+const MEDIA_LABELS = {
+  image: "Image",
+  video: "Video",
+  audio: "Audio",
+};
 
 // Video preview component
 function VideoPreview({ preview }) {
@@ -90,6 +100,53 @@ function App() {
       setMessage("Could not load saved media. Please try again.");
     } finally {
       setLoadingLibrary(false);
+    }
+  };
+
+  const handleUpdateMedia = async (type, mediaId, details) => {
+    try {
+      const response = await axios.patch(
+        `${API_URL}/api/${MEDIA_ENDPOINTS[type]}/${mediaId}`,
+        details,
+      );
+      const setMedia =
+        type === "image" ? setImages : type === "video" ? setVideos : setAudios;
+      setMedia((current) =>
+        current.map((item) =>
+          item._id === mediaId ? response.data : item,
+        ),
+      );
+      setMessage(`${MEDIA_LABELS[type]} details updated.`);
+      return response.data;
+    } catch (error) {
+      console.error(`Could not update ${type}:`, error);
+      setMessage(
+        error.response?.data?.error || `Could not update this ${type}.`,
+      );
+      return null;
+    }
+  };
+
+  const handleDeleteMedia = async (type, mediaId) => {
+    try {
+      const response = await axios.delete(
+        `${API_URL}/api/${MEDIA_ENDPOINTS[type]}/${mediaId}`,
+      );
+      const setMedia =
+        type === "image" ? setImages : type === "video" ? setVideos : setAudios;
+      setMedia((current) =>
+        current.filter((item) => item._id !== mediaId),
+      );
+      setMessage(
+        response.data.warning || `${MEDIA_LABELS[type]} deleted from the library.`,
+      );
+      return response.data;
+    } catch (error) {
+      console.error(`Could not delete ${type}:`, error);
+      setMessage(
+        error.response?.data?.error || `Could not delete this ${type}.`,
+      );
+      return null;
     }
   };
 
@@ -458,6 +515,8 @@ function App() {
         audios={audios}
         onLoadSavedMedia={handleLoadSavedMedia}
         isLoadingLibrary={loadingLibrary}
+        onUpdateMedia={handleUpdateMedia}
+        onDeleteMedia={handleDeleteMedia}
         onNewProject={startNewProject}
       />
     </div>

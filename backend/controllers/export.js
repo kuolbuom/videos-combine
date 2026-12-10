@@ -5,6 +5,14 @@ const path = require("path");
 const ffmpegPath = require("ffmpeg-static");
 
 const uploadsRoot = path.join(__dirname, "..", "uploads");
+const transitionDuration = 0.15;
+const allowedTransitions = new Set([
+  "cut",
+  "fade",
+  "dissolve",
+  "wipeleft",
+  "slideleft",
+]);
 
 const getUploadPath = (filename, folder) => {
   if (
@@ -58,12 +66,16 @@ const exportVideo = async (req, res) => {
     soundtrack,
     soundtrackOffset = 0,
     captions = [],
+    transitions = [],
   } = req.body || {};
   if (!Array.isArray(clips) || clips.length === 0 || clips.length > 50) {
     return res.status(400).json({ error: "Add between 1 and 50 clips to export." });
   }
   if (!Array.isArray(captions) || captions.length > 200) {
     return res.status(400).json({ error: "The export supports up to 200 captions." });
+  }
+  if (!Array.isArray(transitions) || transitions.length > 49) {
+    return res.status(400).json({ error: "The export supports up to 49 clip transitions." });
   }
   if (
     captions.some(
@@ -126,9 +138,31 @@ const exportVideo = async (req, res) => {
     return res.status(400).json({ error: "A caption refers to a clip outside the sequence." });
   }
 
+  if (transitions.length > 0 && transitions.length !== normalizedClips.length - 1) {
+    return res.status(400).json({ error: "Choose one transition for each adjacent pair of clips." });
+  }
+  const normalizedTransitions = [];
+  for (let index = 0; index < normalizedClips.length - 1; index += 1) {
+    const transition = transitions[index];
+    if (
+      transitions.length > 0 &&
+      (!transition ||
+        transition.fromClipId !== normalizedClips[index].id ||
+        transition.toClipId !== normalizedClips[index + 1].id ||
+        !allowedTransitions.has(transition.type))
+    ) {
+      return res.status(400).json({ error: "Each transition must match adjacent clips and use a supported effect." });
+    }
+    normalizedTransitions.push(transition?.type || "cut");
+  }
+
   if (totalDuration > 600) {
     return res.status(400).json({ error: "The total video length cannot exceed 10 minutes." });
   }
+  const outputDuration =
+    totalDuration -
+    normalizedTransitions.filter((transition) => transition !== "cut").length *
+      transitionDuration;
 
   let soundtrackPath = null;
   if (soundtrack) {
@@ -173,7 +207,7 @@ const exportVideo = async (req, res) => {
         `[${index}:v]trim=duration=${clip.duration},setpts=PTS-STARTPTS,` +
         `tpad=stop_mode=clone:stop_duration=${clip.duration},trim=duration=${clip.duration},` +
         "scale=1280:720:force_original_aspect_ratio=decrease," +
-        "pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p";
+        "pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p,settb=AVTB";
 
       clip.captions.forEach((caption, captionIndex) => {
         const textFile = `caption-${index}-${captionIndex}.txt`;
@@ -191,10 +225,31 @@ const exportVideo = async (req, res) => {
 
       const label = `clip${index}`;
       filters.push(`${chain}[${label}]`);
-      clipLabels.push(`[${label}]`);
+      clipLabels.push(label);
     });
 
-    filters.push(`${clipLabels.join("")}concat=n=${clipLabels.length}:v=1:a=0[vout]`);
+    let sequenceLabel = clipLabels[0];
+    let sequenceDuration = normalizedClips[0].duration;
+    for (let index = 0; index < normalizedTransitions.length; index += 1) {
+      const transition = normalizedTransitions[index];
+      const nextLabel = `sequence${index + 1}`;
+      if (transition === "cut") {
+        filters.push(
+          `[${sequenceLabel}][${clipLabels[index + 1]}]concat=n=2:v=1:a=0[${nextLabel}]`,
+        );
+        sequenceDuration += normalizedClips[index + 1].duration;
+      } else {
+        filters.push(
+          `[${sequenceLabel}][${clipLabels[index + 1]}]` +
+            `xfade=transition=${transition}:duration=${transitionDuration}:` +
+            `offset=${sequenceDuration - transitionDuration}[${nextLabel}]`,
+        );
+        sequenceDuration +=
+          normalizedClips[index + 1].duration - transitionDuration;
+      }
+      sequenceLabel = nextLabel;
+    }
+    filters.push(`[${sequenceLabel}]null[vout]`);
 
     if (soundtrackPath) {
       const audioInputIndex = normalizedClips.length;
@@ -207,7 +262,7 @@ const exportVideo = async (req, res) => {
         soundtrackPath,
       );
       filters.push(
-        `[${audioInputIndex}:a]atrim=duration=${totalDuration},asetpts=PTS-STARTPTS[aout]`,
+        `[${audioInputIndex}:a]atrim=duration=${outputDuration},asetpts=PTS-STARTPTS[aout]`,
       );
     }
 
@@ -232,7 +287,7 @@ const exportVideo = async (req, res) => {
       "-r",
       "30",
       "-t",
-      String(totalDuration),
+      String(outputDuration),
       "-movflags",
       "+faststart",
       outputPath,

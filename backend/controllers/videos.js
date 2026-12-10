@@ -1,4 +1,10 @@
 const Video = require("../models/video");
+const createMediaManagement = require("../utils/mediaManagement");
+
+const {
+  updateMedia: updateVideo,
+  deleteMedia: deleteVideo,
+} = createMediaManagement(Video, "videos");
 
 // Upload video
 const uploadVideo = async (req, res) => {
@@ -33,4 +39,6 @@ const getVideos = async (req, res) => {
 module.exports = {
   uploadVideo,
   getVideos,
+  updateVideo,
+  deleteVideo,
 };
