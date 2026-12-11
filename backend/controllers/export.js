@@ -14,6 +14,27 @@ const allowedTransitions = new Set([
   "slideleft",
 ]);
 
+const resolveFfmpegPath = () => {
+  const candidates = [
+    process.env.FFMPEG_PATH,
+    ffmpegPath,
+    "/usr/bin/ffmpeg",
+    "/usr/local/bin/ffmpeg",
+  ].filter(Boolean);
+
+  return candidates.find((candidate) => {
+    if (candidate === "ffmpeg") return true;
+    try {
+      fs.accessSync(candidate, fs.constants.F_OK | fs.constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+};
+
+const rendererPath = resolveFfmpegPath();
+
 const getUploadPath = (filename, folder) => {
   if (
     typeof filename !== "string" ||
@@ -44,7 +65,7 @@ const escapeFilterPath = (filePath) =>
 
 const runFfmpeg = (args, cwd) =>
   new Promise((resolve, reject) => {
-    const process = spawn(ffmpegPath, args, { cwd, windowsHide: true });
+    const process = spawn(rendererPath, args, { cwd, windowsHide: true });
     let errorOutput = "";
 
     process.stderr.on("data", (chunk) => {
@@ -185,7 +206,7 @@ const exportVideo = async (req, res) => {
     return res.status(500).json({ error: "No supported font was found on the video-rendering server." });
   }
 
-  if (!ffmpegPath) {
+  if (!rendererPath) {
     return res.status(500).json({ error: "The video renderer is unavailable on this server." });
   }
 
