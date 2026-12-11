@@ -17,8 +17,7 @@ app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 app.use(cors());
 app.use(express.json());
 
-// Test route
-app.get("/", (req, res) => {
+app.get("/api/health", (req, res) => {
   res.send("Image Sharing API is running!");
 });
 
@@ -29,6 +28,7 @@ app.use("/api/videos", videoRoutes);
 // Audio routes
 app.use("/api/audio", audioRoutes);
 app.use("/api/export", exportRoutes);
+app.use(express.static(path.join(__dirname, "../frontend/dist")));
 
 // Start server after connecting to MongoDB
 const startServer = async () => {

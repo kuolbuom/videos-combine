@@ -4,7 +4,7 @@ import EditorWorkspace from "./EditorWorkspace";
 import "./App.css";
 import "./App.css";
 
-const API_URL = "http://localhost:3001";
+const API_URL = import.meta.env.VITE_API_URL || "";
 const MEDIA_ENDPOINTS = {
   image: "images",
   video: "videos",
