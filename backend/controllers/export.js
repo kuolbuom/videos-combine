@@ -228,7 +228,14 @@ const renderExport = async (plan) => {
   try {
     workDirectory = await fs.promises.mkdtemp(path.join(os.tmpdir(), "media-studio-"));
     const outputPath = path.join(workDirectory, "export.mp4");
-    const args = ["-y", "-hide_banner", "-loglevel", "error"];
+    const args = [
+      "-y",
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-filter_complex_threads",
+      "1",
+    ];
     const filters = [];
     const clipLabels = [];
 
@@ -236,13 +243,14 @@ const renderExport = async (plan) => {
       if (clip.type === "image") {
         args.push("-loop", "1", "-framerate", "30", "-t", String(clip.duration));
       }
-      args.push("-i", clip.filePath);
+      args.push("-threads", "1", "-i", clip.filePath);
 
       let chain =
         `[${index}:v]trim=duration=${clip.duration},setpts=PTS-STARTPTS,` +
-        `tpad=stop_mode=clone:stop_duration=${clip.duration},trim=duration=${clip.duration},` +
         "scale=1280:720:force_original_aspect_ratio=decrease," +
-        "pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p,settb=AVTB";
+        "pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p," +
+        `tpad=stop_mode=clone:stop_duration=${clip.duration},` +
+        `trim=duration=${clip.duration},settb=AVTB`;
 
       clip.captions.forEach((caption, captionIndex) => {
         const textFile = `caption-${index}-${captionIndex}.txt`;
@@ -315,6 +323,8 @@ const renderExport = async (plan) => {
     args.push(
       "-c:v",
       "libx264",
+      "-threads",
+      "1",
       "-preset",
       "veryfast",
       "-pix_fmt",
