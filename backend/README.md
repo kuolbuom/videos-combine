@@ -9,3 +9,8 @@ instance restarts.
 All uploads, media URLs, previews, deletes, and exports use the configured
 directory. If files were already lost from an ephemeral production filesystem,
 they must be uploaded again after persistent storage is configured.
+
+Exports run as in-process background jobs so the initial HTTP request returns
+before rendering finishes. Keep the backend at a single instance; job status and
+temporary export files are held by that instance. Completed exports expire after
+30 minutes if they are not downloaded.

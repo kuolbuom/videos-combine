@@ -23,6 +23,29 @@ const getVideoPreviewUrl = (asset, useNormalizedPreview) =>
     ? `${API_URL}/api/videos/${encodeURIComponent(asset._id)}/preview`
     : getMediaUrl("video", asset);
 
+const getResponseErrorMessage = async (response, fallback) => {
+  const responseBody = await response.text();
+  let serverMessage = "";
+  if (responseBody) {
+    try {
+      const result = JSON.parse(responseBody);
+      if (result && typeof result === "object") {
+        serverMessage =
+          (typeof result.error === "string" && result.error) ||
+          (typeof result.message === "string" && result.message) ||
+          "";
+      }
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+    }
+  }
+
+  return (
+    serverMessage ||
+    `${fallback} (${response.status}${response.statusText ? ` ${response.statusText}` : ""}).`
+  );
+};
+
 function EditorWorkspace({
   images,
   videos,
@@ -594,28 +617,49 @@ function EditorWorkspace({
       });
 
       if (!response.ok) {
-        const responseBody = await response.text();
-        let serverMessage = "";
-        if (responseBody) {
-          try {
-            const result = JSON.parse(responseBody);
-            if (result && typeof result === "object") {
-              serverMessage =
-                (typeof result.error === "string" && result.error) ||
-                (typeof result.message === "string" && result.message) ||
-                "";
-            }
-          } catch (error) {
-            if (!(error instanceof SyntaxError)) throw error;
-          }
+        throw new Error(await getResponseErrorMessage(response, "Video export failed"));
+      }
+
+      const { jobId } = await response.json();
+      if (typeof jobId !== "string" || !jobId) {
+        throw new Error("The server did not return an export job ID.");
+      }
+
+      let exportStatus;
+      while (true) {
+        await new Promise((resolve) => window.setTimeout(resolve, 1500));
+        const statusResponse = await fetch(
+          `${API_URL}/api/export/jobs/${encodeURIComponent(jobId)}`,
+        );
+        if (!statusResponse.ok) {
+          throw new Error(
+            await getResponseErrorMessage(statusResponse, "Could not check export status"),
+          );
         }
+
+        exportStatus = await statusResponse.json();
+        if (exportStatus.status === "failed") {
+          throw new Error(exportStatus.error || "Video export failed.");
+        }
+        if (exportStatus.status === "completed") break;
+        if (!["queued", "processing"].includes(exportStatus.status)) {
+          throw new Error("The server returned an unknown export status.");
+        }
+      }
+
+      const downloadResponse = await fetch(
+        `${API_URL}/api/export/jobs/${encodeURIComponent(jobId)}/download`,
+      );
+      if (!downloadResponse.ok) {
         throw new Error(
-          serverMessage ||
-            `Video export failed (${response.status}${response.statusText ? ` ${response.statusText}` : ""}).`,
+          await getResponseErrorMessage(downloadResponse, "Could not download export"),
         );
       }
 
-      const videoBlob = await response.blob();
+      const videoBlob = await downloadResponse.blob();
+      if (videoBlob.size === 0) {
+        throw new Error("The export completed but produced an empty video.");
+      }
       const downloadUrl = URL.createObjectURL(videoBlob);
       const downloadLink = document.createElement("a");
       downloadLink.href = downloadUrl;

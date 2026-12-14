@@ -1,3 +1,4 @@
+const { randomUUID } = require("crypto");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -5,6 +6,9 @@ const { ffmpegPath, runFfmpeg } = require("../utils/ffmpeg");
 const uploadsRoot = require("../utils/uploadsDirectory");
 
 const transitionDuration = 0.15;
+const exportJobExpiration = 30 * 60 * 1000;
+const exportJobs = new Map();
+const activeExportJobs = new Set();
 const allowedTransitions = new Set([
   "cut",
   "fade",
@@ -41,22 +45,22 @@ const findFont = () => {
 const escapeFilterPath = (filePath) =>
   filePath.replace(/\\/g, "/").replace(/:/g, "\\:").replace(/'/g, "\\'");
 
-const exportVideo = async (req, res) => {
+const createExportPlan = (body) => {
   const {
     clips,
     soundtrack,
     soundtrackOffset = 0,
     captions = [],
     transitions = [],
-  } = req.body || {};
+  } = body || {};
   if (!Array.isArray(clips) || clips.length === 0 || clips.length > 50) {
-    return res.status(400).json({ error: "Add between 1 and 50 clips to export." });
+    return { status: 400, error: "Add between 1 and 50 clips to export." };
   }
   if (!Array.isArray(captions) || captions.length > 200) {
-    return res.status(400).json({ error: "The export supports up to 200 captions." });
+    return { status: 400, error: "The export supports up to 200 captions." };
   }
   if (!Array.isArray(transitions) || transitions.length > 49) {
-    return res.status(400).json({ error: "The export supports up to 49 clip transitions." });
+    return { status: 400, error: "The export supports up to 49 clip transitions." };
   }
   if (
     captions.some(
@@ -64,7 +68,7 @@ const exportVideo = async (req, res) => {
         !caption || typeof caption !== "object" || typeof caption.clipId !== "string",
     )
   ) {
-    return res.status(400).json({ error: "Each caption must be linked to a clip." });
+    return { status: 400, error: "Each caption must be linked to a clip." };
   }
 
   const normalizedClips = [];
@@ -80,14 +84,20 @@ const exportVideo = async (req, res) => {
       clip.duration < 1 ||
       clip.duration > 60
     ) {
-      return res.status(400).json({ error: "Each clip needs a valid type and a duration between 1 and 60 seconds." });
+      return {
+        status: 400,
+        error: "Each clip needs a valid type and a duration between 1 and 60 seconds.",
+      };
     }
     clipIds.add(clip.id);
 
     const folder = clip.type === "video" ? "videos" : "";
     const filePath = getUploadPath(clip.filename, folder);
     if (!filePath) {
-      return res.status(400).json({ error: "An image or video in the sequence could not be found." });
+      return {
+        status: 400,
+        error: "An image or video in the sequence could not be found.",
+      };
     }
 
     const clipCaptions = captions.filter((caption) => caption.clipId === clip.id);
@@ -104,7 +114,10 @@ const exportVideo = async (req, res) => {
           caption.end > clip.duration,
       )
     ) {
-      return res.status(400).json({ error: "Each caption needs text and a valid time range within its clip." });
+      return {
+        status: 400,
+        error: "Each caption needs text and a valid time range within its clip.",
+      };
     }
 
     normalizedClips.push({
@@ -116,11 +129,17 @@ const exportVideo = async (req, res) => {
   }
 
   if (captions.some((caption) => !caption || !clipIds.has(caption.clipId))) {
-    return res.status(400).json({ error: "A caption refers to a clip outside the sequence." });
+    return {
+      status: 400,
+      error: "A caption refers to a clip outside the sequence.",
+    };
   }
 
   if (transitions.length > 0 && transitions.length !== normalizedClips.length - 1) {
-    return res.status(400).json({ error: "Choose one transition for each adjacent pair of clips." });
+    return {
+      status: 400,
+      error: "Choose one transition for each adjacent pair of clips.",
+    };
   }
   const normalizedTransitions = [];
   for (let index = 0; index < normalizedClips.length - 1; index += 1) {
@@ -132,13 +151,19 @@ const exportVideo = async (req, res) => {
         transition.toClipId !== normalizedClips[index + 1].id ||
         !allowedTransitions.has(transition.type))
     ) {
-      return res.status(400).json({ error: "Each transition must match adjacent clips and use a supported effect." });
+      return {
+        status: 400,
+        error: "Each transition must match adjacent clips and use a supported effect.",
+      };
     }
     normalizedTransitions.push(transition?.type || "cut");
   }
 
   if (totalDuration > 600) {
-    return res.status(400).json({ error: "The total video length cannot exceed 10 minutes." });
+    return {
+      status: 400,
+      error: "The total video length cannot exceed 10 minutes.",
+    };
   }
   const outputDuration =
     totalDuration -
@@ -152,24 +177,53 @@ const exportVideo = async (req, res) => {
       soundtrackOffset < 0 ||
       soundtrackOffset > 36000
     ) {
-      return res.status(400).json({ error: "The soundtrack start time must be between 0 and 36000 seconds." });
+      return {
+        status: 400,
+        error: "The soundtrack start time must be between 0 and 36000 seconds.",
+      };
     }
 
     soundtrackPath = getUploadPath(soundtrack, "");
     if (!soundtrackPath) {
-      return res.status(400).json({ error: "The selected soundtrack could not be found." });
+      return {
+        status: 400,
+        error: "The selected soundtrack could not be found.",
+      };
     }
   }
 
   const fontPath = findFont();
   if (captions.length > 0 && !fontPath) {
-    return res.status(500).json({ error: "No supported font was found on the video-rendering server." });
+    return {
+      status: 500,
+      error: "No supported font was found on the video-rendering server.",
+    };
   }
 
   if (!ffmpegPath) {
-    return res.status(500).json({ error: "The video renderer is unavailable on this server." });
+    return { status: 500, error: "The video renderer is unavailable on this server." };
   }
 
+  return {
+    normalizedClips,
+    normalizedTransitions,
+    soundtrackPath,
+    soundtrackOffset,
+    captions,
+    outputDuration,
+    fontPath,
+  };
+};
+
+const renderExport = async (plan) => {
+  const {
+    normalizedClips,
+    normalizedTransitions,
+    soundtrackPath,
+    soundtrackOffset,
+    outputDuration,
+    fontPath,
+  } = plan;
   let workDirectory;
   try {
     workDirectory = await fs.promises.mkdtemp(path.join(os.tmpdir(), "media-studio-"));
@@ -275,22 +329,102 @@ const exportVideo = async (req, res) => {
     );
 
     await runFfmpeg(args, workDirectory);
-    res.download(outputPath, "media-studio-video.mp4", (error) => {
-      fs.promises.rm(workDirectory, { recursive: true, force: true }).catch((cleanupError) => {
-        console.error("Could not clean up video export files:", cleanupError);
-      });
-      if (error && !res.headersSent) {
-        console.error("Video export download failed:", error);
-        res.status(500).json({ error: "The video was rendered but could not be downloaded." });
-      }
-    });
+    return { outputPath, workDirectory };
   } catch (error) {
     if (workDirectory) {
-      await fs.promises.rm(workDirectory, { recursive: true, force: true });
+      await fs.promises
+        .rm(workDirectory, { recursive: true, force: true })
+        .catch((cleanupError) => {
+          console.error("Could not clean up failed video export:", cleanupError);
+        });
     }
-    console.error("Video export failed:", error);
-    res.status(500).json({ error: "Video export failed. Check the media formats and try again." });
+    throw error;
   }
 };
 
-module.exports = { exportVideo };
+const removeExportJob = (jobId) => {
+  const job = exportJobs.get(jobId);
+  if (!job) return;
+
+  clearTimeout(job.expirationTimer);
+  exportJobs.delete(jobId);
+  if (job.workDirectory) {
+    fs.promises
+      .rm(job.workDirectory, { recursive: true, force: true })
+      .catch((error) => {
+        console.error("Could not clean up video export files:", error);
+      });
+  }
+};
+
+const startExport = (req, res) => {
+  const plan = createExportPlan(req.body);
+  if (plan.status) {
+    return res.status(plan.status).json({ error: plan.error });
+  }
+  if (activeExportJobs.size > 0) {
+    return res.status(429).json({ error: "Another video export is already running." });
+  }
+
+  const jobId = randomUUID();
+  const job = { status: "queued" };
+  exportJobs.set(jobId, job);
+  activeExportJobs.add(jobId);
+
+  setImmediate(async () => {
+    job.status = "processing";
+    try {
+      const result = await renderExport(plan);
+      job.outputPath = result.outputPath;
+      job.workDirectory = result.workDirectory;
+      job.status = "completed";
+    } catch (error) {
+      console.error("Video export failed:", error);
+      job.error = "Video export failed. Check the media formats and try again.";
+      job.status = "failed";
+    } finally {
+      activeExportJobs.delete(jobId);
+      job.expirationTimer = setTimeout(
+        () => removeExportJob(jobId),
+        exportJobExpiration,
+      );
+      if (typeof job.expirationTimer.unref === "function") {
+        job.expirationTimer.unref();
+      }
+    }
+  });
+
+  return res.status(202).json({ jobId, status: job.status });
+};
+
+const getExportJob = (req, res) => {
+  const job = exportJobs.get(req.params.id);
+  if (!job) {
+    return res.status(404).json({ error: "Export job was not found or has expired." });
+  }
+
+  return res.json({
+    status: job.status,
+    ...(job.error ? { error: job.error } : {}),
+  });
+};
+
+const downloadExport = (req, res) => {
+  const job = exportJobs.get(req.params.id);
+  if (!job) {
+    return res.status(404).json({ error: "Export job was not found or has expired." });
+  }
+  if (job.status !== "completed" || !job.outputPath) {
+    return res.status(409).json({ error: "The export is not ready to download." });
+  }
+
+  return res.download(job.outputPath, "media-studio-video.mp4", (error) => {
+    removeExportJob(req.params.id);
+    if (error && !res.headersSent) {
+      console.error("Video export download failed:", error);
+      res.status(500).json({ error: "The video was rendered but could not be downloaded." });
+    }
+  });
+};
+
+module.exports = { startExport, getExportJob, downloadExport };
