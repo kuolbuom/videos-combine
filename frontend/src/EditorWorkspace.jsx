@@ -574,8 +574,25 @@ function EditorWorkspace({
       });
 
       if (!response.ok) {
-        const result = await response.json();
-        throw new Error(result.error || "Video export failed.");
+        const responseBody = await response.text();
+        let serverMessage = "";
+        if (responseBody) {
+          try {
+            const result = JSON.parse(responseBody);
+            if (result && typeof result === "object") {
+              serverMessage =
+                (typeof result.error === "string" && result.error) ||
+                (typeof result.message === "string" && result.message) ||
+                "";
+            }
+          } catch (error) {
+            if (!(error instanceof SyntaxError)) throw error;
+          }
+        }
+        throw new Error(
+          serverMessage ||
+            `Video export failed (${response.status}${response.statusText ? ` ${response.statusText}` : ""}).`,
+        );
       }
 
       const videoBlob = await response.blob();

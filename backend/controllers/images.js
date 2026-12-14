@@ -1,5 +1,9 @@
+const fs = require("fs");
+const path = require("path");
+const heicConvert = require("heic-convert");
 const Image = require("../models/images");
 const createMediaManagement = require("../utils/mediaManagement");
+const removeUploadedFiles = require("../utils/removeUploadedFiles");
 
 const {
   updateMedia: updateImage,
@@ -8,36 +12,62 @@ const {
 
 // Upload an image
 const uploadImage = async (req, res) => {
+  if (!req.file) {
+    return res.status(400).json({ error: "Image file is required." });
+  }
+
+  const isHeic =
+    ["image/heic", "image/heif"].includes(req.file.mimetype) ||
+    /\.(heic|heif)$/i.test(req.file.originalname);
+  let filename = req.file.filename;
+  let filePath = req.file.path;
+  let contentType = req.file.mimetype;
+  const { title, description } = req.body;
+
+  if (!title || !title.trim()) {
+    await removeUploadedFiles([req.file.path], "image");
+    return res.status(400).json({
+      error: "Title is required",
+    });
+  }
+
+  if (isHeic) {
+    try {
+      filename = `${path.parse(req.file.filename).name}-browser.jpg`;
+      filePath = path.join(path.dirname(req.file.path), filename);
+      const jpeg = await heicConvert({
+        buffer: await fs.promises.readFile(req.file.path),
+        format: "JPEG",
+        quality: 0.9,
+      });
+      await fs.promises.writeFile(filePath, jpeg);
+      await removeUploadedFiles([req.file.path], "image");
+      contentType = "image/jpeg";
+    } catch (error) {
+      console.error("HEIC image conversion failed:", error);
+      await removeUploadedFiles([req.file.path, filePath], "image");
+      return res.status(400).json({
+        error: "This HEIC image could not be converted. Try uploading a JPEG or PNG.",
+      });
+    }
+  }
+
   try {
-    const { title, description } = req.body;
-
-    if (!req.file) {
-      return res.status(400).json({
-        error: "Image file is required",
-      });
-    }
-
-    if (!title || !title.trim()) {
-      return res.status(400).json({
-        error: "Title is required",
-      });
-    }
-
     const image = new Image({
       title,
       description,
-      filename: req.file.filename,
-      path: req.file.path,
-      contentType: req.file.mimetype,
+      filename,
+      path: filePath,
+      contentType,
     });
 
     const savedImage = await image.save();
 
-    res.status(201).json(savedImage);
+    return res.status(201).json(savedImage);
   } catch (error) {
-    res.status(500).json({
-      error: error.message,
-    });
+    console.error("Could not save uploaded image:", error);
+    await removeUploadedFiles([req.file.path, filePath], "image");
+    return res.status(500).json({ error: "Could not save the uploaded image." });
   }
 };
 

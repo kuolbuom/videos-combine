@@ -1,8 +1,7 @@
-const { spawn } = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const ffmpegPath = require("ffmpeg-static");
+const { ffmpegPath, runFfmpeg } = require("../utils/ffmpeg");
 
 const uploadsRoot = path.join(__dirname, "..", "uploads");
 const transitionDuration = 0.15;
@@ -13,27 +12,6 @@ const allowedTransitions = new Set([
   "wipeleft",
   "slideleft",
 ]);
-
-const resolveFfmpegPath = () => {
-  const candidates = [
-    process.env.FFMPEG_PATH,
-    ffmpegPath,
-    "/usr/bin/ffmpeg",
-    "/usr/local/bin/ffmpeg",
-  ].filter(Boolean);
-
-  return candidates.find((candidate) => {
-    if (candidate === "ffmpeg") return true;
-    try {
-      fs.accessSync(candidate, fs.constants.F_OK | fs.constants.X_OK);
-      return true;
-    } catch {
-      return false;
-    }
-  });
-};
-
-const rendererPath = resolveFfmpegPath();
 
 const getUploadPath = (filename, folder) => {
   if (
@@ -62,24 +40,6 @@ const findFont = () => {
 
 const escapeFilterPath = (filePath) =>
   filePath.replace(/\\/g, "/").replace(/:/g, "\\:").replace(/'/g, "\\'");
-
-const runFfmpeg = (args, cwd) =>
-  new Promise((resolve, reject) => {
-    const process = spawn(rendererPath, args, { cwd, windowsHide: true });
-    let errorOutput = "";
-
-    process.stderr.on("data", (chunk) => {
-      errorOutput = `${errorOutput}${chunk}`.slice(-16000);
-    });
-    process.on("error", reject);
-    process.on("close", (code) => {
-      if (code === 0) {
-        resolve();
-      } else {
-        reject(new Error(errorOutput || `FFmpeg exited with code ${code}`));
-      }
-    });
-  });
 
 const exportVideo = async (req, res) => {
   const {
@@ -206,7 +166,7 @@ const exportVideo = async (req, res) => {
     return res.status(500).json({ error: "No supported font was found on the video-rendering server." });
   }
 
-  if (!rendererPath) {
+  if (!ffmpegPath) {
     return res.status(500).json({ error: "The video renderer is unavailable on this server." });
   }
 

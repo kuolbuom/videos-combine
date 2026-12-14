@@ -438,7 +438,7 @@ function App() {
                 <input
                   id="video"
                   type="file"
-                  accept="video/mp4,video/webm,video/ogg"
+                  accept="video/*"
                   onChange={handleVideoChange}
                 />
               </div>
