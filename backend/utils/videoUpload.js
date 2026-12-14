@@ -31,7 +31,9 @@ const fileFilter = (req, file, cb) => {
   if (allowedTypes.includes(file.mimetype)) {
     cb(null, true);
   } else {
-    cb(new Error("Only MP4, WebM and OGG videos are allowed"), false);
+    const error = new Error("Only supported video files are allowed.");
+    error.code = "UNSUPPORTED_VIDEO_TYPE";
+    cb(error, false);
   }
 };
 

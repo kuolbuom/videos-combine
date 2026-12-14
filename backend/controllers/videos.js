@@ -10,76 +10,95 @@ const {
   deleteMedia: deleteVideo,
 } = createMediaManagement(Video, "videos");
 
+const browserCompatibleTypes = new Set([
+  "video/mp4",
+  "video/webm",
+  "video/ogg",
+]);
+
 // Upload video
 const uploadVideo = async (req, res) => {
   if (!req.file) {
     return res.status(400).json({ error: "Video file is required." });
   }
 
-  if (!ffmpegPath) {
-    await removeUploadedFiles([req.file.path], "video");
-    return res
-      .status(500)
-      .json({ error: "Video processing is unavailable on this server." });
-  }
-
   const normalizedFilename = `${path.parse(req.file.filename).name}-browser.mp4`;
   const normalizedPath = path.join(path.dirname(req.file.path), normalizedFilename);
+  let filename = req.file.filename;
+  let filePath = req.file.path;
+  let mimetype = req.file.mimetype;
+  let warning;
 
-  try {
-    await runFfmpeg(
-      [
-        "-y",
-        "-i",
-        req.file.path,
-        "-map",
-        "0:v:0",
-        "-map",
-        "0:a?",
-        "-c:v",
-        "libx264",
-        "-preset",
-        "veryfast",
-        "-crf",
-        "23",
-        "-pix_fmt",
-        "yuv420p",
-        "-c:a",
-        "aac",
-        "-b:a",
-        "128k",
-        "-movflags",
-        "+faststart",
-        "-f",
-        "mp4",
-        normalizedPath,
-      ],
-      path.dirname(req.file.path),
-    );
-  } catch (error) {
-    console.error("Video upload conversion failed:", error);
-    await removeUploadedFiles([req.file.path, normalizedPath], "video");
-    return res.status(400).json({
-      error: "This video could not be converted. Try an MP4 or MOV video.",
-    });
+  if (!browserCompatibleTypes.has(req.file.mimetype)) {
+    if (ffmpegPath) {
+      try {
+        await runFfmpeg(
+          [
+            "-y",
+            "-i",
+            req.file.path,
+            "-map",
+            "0:v:0",
+            "-map",
+            "0:a?",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-crf",
+            "23",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "128k",
+            "-movflags",
+            "+faststart",
+            "-f",
+            "mp4",
+            normalizedPath,
+          ],
+          path.dirname(req.file.path),
+        );
+        await removeUploadedFiles([req.file.path], "video");
+        filename = normalizedFilename;
+        filePath = normalizedPath;
+        mimetype = "video/mp4";
+      } catch (error) {
+        console.error("Video upload conversion failed:", error);
+        await removeUploadedFiles([normalizedPath], "video");
+        warning =
+          "The video was uploaded, but could not be converted for broader browser support.";
+      }
+    } else {
+      warning =
+        "The video was uploaded, but video conversion is unavailable on this server.";
+    }
   }
-
-  await removeUploadedFiles([req.file.path], "video");
 
   try {
     const video = new Video({
       title: req.body.title,
       description: req.body.description,
-      filename: normalizedFilename,
-      path: normalizedPath,
-      mimetype: "video/mp4",
+      filename,
+      path: filePath,
+      mimetype,
       size: req.file.size,
     });
     const savedVideo = await video.save();
-    return res.status(201).json(savedVideo);
+    if (filePath !== req.file.path) {
+      await removeUploadedFiles([req.file.path], "video");
+    }
+    return res
+      .status(201)
+      .json(warning ? { ...savedVideo.toObject(), warning } : savedVideo);
   } catch (error) {
-    console.error("Could not save processed video:", error);
-    await removeUploadedFiles([normalizedPath], "video");
+    console.error("Could not save uploaded video:", error);
+    await removeUploadedFiles(
+      filePath === req.file.path ? [req.file.path] : [req.file.path, filePath],
+      "video",
+    );
     return res.status(500).json({ error: "Could not save the uploaded video." });
   }
 };

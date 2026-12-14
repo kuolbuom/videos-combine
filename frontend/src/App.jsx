@@ -278,10 +278,19 @@ function App() {
       setVideoPreview("");
       event.target.reset();
 
-      setMessage("Video successfully uploaded!");
+      setMessage(response.data.warning || "Video successfully uploaded!");
     } catch (error) {
       console.error("Video upload error:", error);
-      setMessage(error.response?.data?.error || "Video upload failed.");
+      const serverError = error.response?.data?.error;
+      const status = error.response?.status;
+      setMessage(
+        serverError ||
+          (status
+            ? `Video upload failed (${status}).`
+            : error.request
+              ? "The server did not respond. Check your connection or try a smaller video."
+              : error.message || "Video upload failed."),
+      );
     } finally {
       setVideoUploading(false);
     }
