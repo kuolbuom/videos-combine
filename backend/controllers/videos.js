@@ -4,8 +4,9 @@ const Video = require("../models/video");
 const createMediaManagement = require("../utils/mediaManagement");
 const { ffmpegPath, runFfmpeg } = require("../utils/ffmpeg");
 const removeUploadedFiles = require("../utils/removeUploadedFiles");
+const uploadsDirectory = require("../utils/uploadsDirectory");
 
-const videosDirectory = path.join(__dirname, "..", "uploads", "videos");
+const videosDirectory = path.join(uploadsDirectory, "videos");
 const previewConversions = new Map();
 const {
   updateMedia: updateVideo,

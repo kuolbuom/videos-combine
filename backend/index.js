@@ -3,6 +3,7 @@ require("dotenv").config();
 const express = require("express");
 const cors = require("cors");
 const connectToDatabase = require("./utils/db");
+const uploadsDirectory = require("./utils/uploadsDirectory");
 
 const path = require("path");
 
@@ -13,7 +14,7 @@ const exportRoutes = require("./routes/export");
 
 const app = express();
 
-app.use("/uploads", express.static(path.join(__dirname, "uploads")));
+app.use("/uploads", express.static(uploadsDirectory));
 app.use(cors());
 app.use(express.json());
 

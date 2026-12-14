@@ -1,8 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const mongoose = require("mongoose");
-
-const uploadsRoot = path.join(__dirname, "..", "uploads");
+const uploadsRoot = require("./uploadsDirectory");
 
 const createMediaManagement = (Model, folder) => {
   const updateMedia = async (req, res) => {

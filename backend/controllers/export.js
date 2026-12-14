@@ -2,8 +2,8 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { ffmpegPath, runFfmpeg } = require("../utils/ffmpeg");
+const uploadsRoot = require("../utils/uploadsDirectory");
 
-const uploadsRoot = path.join(__dirname, "..", "uploads");
 const transitionDuration = 0.15;
 const allowedTransitions = new Set([
   "cut",

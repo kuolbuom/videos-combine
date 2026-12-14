@@ -1,9 +1,10 @@
 const multer = require("multer");
 const path = require("path");
+const uploadsDirectory = require("./uploadsDirectory");
 
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
-    cb(null, path.join(__dirname, "..", "uploads"));
+    cb(null, uploadsDirectory);
   },
 
   filename: (req, file, cb) => {

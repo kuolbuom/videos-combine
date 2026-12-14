@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import axios from "axios";
 import EditorWorkspace from "./EditorWorkspace";
 import "./App.css";
@@ -66,7 +66,7 @@ function App() {
   const [audioTitle, setAudioTitle] = useState("");
   const [audioDescription, setAudioDescription] = useState("");
   const [audioUploading, setAudioUploading] = useState(false);
-  const [loadingLibrary, setLoadingLibrary] = useState(false);
+  const [loadingLibrary, setLoadingLibrary] = useState(true);
 
   // Shared message state
   const [message, setMessage] = useState("");
@@ -83,17 +83,26 @@ function App() {
     [],
   );
 
-  const handleLoadSavedMedia = async () => {
+  const fetchSavedMedia = useCallback(async () => {
+    const [imageResponse, videoResponse, audioResponse] = await Promise.all([
+      axios.get(`${API_URL}/api/images`),
+      axios.get(`${API_URL}/api/videos`),
+      axios.get(`${API_URL}/api/audio`),
+    ]);
+    return {
+      images: imageResponse.data,
+      videos: videoResponse.data,
+      audios: audioResponse.data,
+    };
+  }, []);
+
+  const handleLoadSavedMedia = useCallback(async () => {
     try {
       setLoadingLibrary(true);
-      const [imageResponse, videoResponse, audioResponse] = await Promise.all([
-        axios.get(`${API_URL}/api/images`),
-        axios.get(`${API_URL}/api/videos`),
-        axios.get(`${API_URL}/api/audio`),
-      ]);
-      setImages(imageResponse.data);
-      setVideos(videoResponse.data);
-      setAudios(audioResponse.data);
+      const savedMedia = await fetchSavedMedia();
+      setImages(savedMedia.images);
+      setVideos(savedMedia.videos);
+      setAudios(savedMedia.audios);
       setMessage("");
     } catch (error) {
       console.error("Could not load saved media:", error);
@@ -101,7 +110,31 @@ function App() {
     } finally {
       setLoadingLibrary(false);
     }
-  };
+  }, [fetchSavedMedia]);
+
+  useEffect(() => {
+    let active = true;
+    fetchSavedMedia()
+      .then((savedMedia) => {
+        if (!active) return;
+        setImages(savedMedia.images);
+        setVideos(savedMedia.videos);
+        setAudios(savedMedia.audios);
+        setMessage("");
+      })
+      .catch((error) => {
+        if (!active) return;
+        console.error("Could not load saved media:", error);
+        setMessage("Could not load saved media. Please try again.");
+      })
+      .finally(() => {
+        if (active) setLoadingLibrary(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [fetchSavedMedia]);
 
   const handleUpdateMedia = async (type, mediaId, details) => {
     try {
