@@ -2,7 +2,7 @@ const { randomUUID } = require("crypto");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { ffmpegPath, runFfmpeg } = require("../utils/ffmpeg");
+const { ffmpegPath, hasAudioStream, runFfmpeg } = require("../utils/ffmpeg");
 const uploadsRoot = require("../utils/uploadsDirectory");
 
 const transitionDuration = 0.15;
@@ -228,6 +228,15 @@ const renderExport = async (plan) => {
   try {
     workDirectory = await fs.promises.mkdtemp(path.join(os.tmpdir(), "media-studio-"));
     const outputPath = path.join(workDirectory, "export.mp4");
+    const clipAudioAvailable = [];
+    if (!soundtrackPath) {
+      for (const clip of normalizedClips) {
+        clipAudioAvailable.push(
+          clip.type === "video" ? await hasAudioStream(clip.filePath) : false,
+        );
+      }
+    }
+    const hasClipAudio = clipAudioAvailable.some(Boolean);
     const args = [
       "-y",
       "-hide_banner",
@@ -238,6 +247,7 @@ const renderExport = async (plan) => {
     ];
     const filters = [];
     const clipLabels = [];
+    const audioClipLabels = [];
 
     normalizedClips.forEach((clip, index) => {
       if (clip.type === "image") {
@@ -269,6 +279,24 @@ const renderExport = async (plan) => {
       const label = `clip${index}`;
       filters.push(`${chain}[${label}]`);
       clipLabels.push(label);
+
+      if (!soundtrackPath && hasClipAudio) {
+        const audioLabel = `audioClip${index}`;
+        if (clipAudioAvailable[index]) {
+          filters.push(
+            `[${index}:a:0]aresample=48000,` +
+              "aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo," +
+              `atrim=duration=${clip.duration},asetpts=PTS-STARTPTS,` +
+              `apad=whole_dur=${clip.duration},atrim=duration=${clip.duration}[${audioLabel}]`,
+          );
+        } else {
+          filters.push(
+            `anullsrc=r=48000:cl=stereo,atrim=duration=${clip.duration},` +
+              `asetpts=PTS-STARTPTS[${audioLabel}]`,
+          );
+        }
+        audioClipLabels.push(audioLabel);
+      }
     });
 
     let sequenceLabel = clipLabels[0];
@@ -294,6 +322,31 @@ const renderExport = async (plan) => {
     }
     filters.push(`[${sequenceLabel}]null[vout]`);
 
+    let audioSequenceLabel;
+    if (!soundtrackPath && hasClipAudio) {
+      audioSequenceLabel = audioClipLabels[0];
+      for (let index = 0; index < normalizedTransitions.length; index += 1) {
+        const transition = normalizedTransitions[index];
+        const nextLabel = `audioSequence${index + 1}`;
+        if (transition === "cut") {
+          filters.push(
+            `[${audioSequenceLabel}][${audioClipLabels[index + 1]}]` +
+              `concat=n=2:v=0:a=1[${nextLabel}]`,
+          );
+        } else {
+          filters.push(
+            `[${audioSequenceLabel}][${audioClipLabels[index + 1]}]` +
+              `acrossfade=d=${transitionDuration}:c1=tri:c2=tri[${nextLabel}]`,
+          );
+        }
+        audioSequenceLabel = nextLabel;
+      }
+      filters.push(
+        `[${audioSequenceLabel}]atrim=duration=${outputDuration},` +
+          "asetpts=PTS-STARTPTS[aout]",
+      );
+    }
+
     if (soundtrackPath) {
       const audioInputIndex = normalizedClips.length;
       args.push(
@@ -315,7 +368,7 @@ const renderExport = async (plan) => {
       "-map",
       "[vout]",
     );
-    if (soundtrackPath) {
+    if (soundtrackPath || hasClipAudio) {
       args.push("-map", "[aout]", "-c:a", "aac", "-b:a", "192k");
     } else {
       args.push("-an");

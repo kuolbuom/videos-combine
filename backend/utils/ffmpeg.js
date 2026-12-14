@@ -37,4 +37,29 @@ const runFfmpeg = (args, cwd) =>
     });
   });
 
-module.exports = { ffmpegPath, runFfmpeg };
+const hasAudioStream = (filePath) =>
+  new Promise((resolve, reject) => {
+    const process = spawn(ffmpegPath, ["-hide_banner", "-i", filePath], {
+      windowsHide: true,
+    });
+    let output = "";
+
+    process.stderr.on("data", (chunk) => {
+      output = `${output}${chunk}`.slice(-16000);
+    });
+    process.on("error", reject);
+    process.on("close", (code) => {
+      if (/Stream #0:\d+.*Audio:/i.test(output)) {
+        resolve(true);
+      } else if (
+        /Input #0,/.test(output) &&
+        /Stream #0:\d+.*Video:/i.test(output)
+      ) {
+        resolve(false);
+      } else {
+        reject(new Error(output || `FFmpeg media probe exited with code ${code}`));
+      }
+    });
+  });
+
+module.exports = { ffmpegPath, hasAudioStream, runFfmpeg };
