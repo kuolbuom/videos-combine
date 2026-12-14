@@ -18,6 +18,11 @@ const getMediaUrl = (type, asset) => {
   return `${API_URL}/${folder}/${encodeURIComponent(asset.filename)}`;
 };
 
+const getVideoPreviewUrl = (asset, useNormalizedPreview) =>
+  useNormalizedPreview && asset._id
+    ? `${API_URL}/api/videos/${encodeURIComponent(asset._id)}/preview`
+    : getMediaUrl("video", asset);
+
 function EditorWorkspace({
   images,
   videos,
@@ -37,6 +42,7 @@ function EditorWorkspace({
   const [isPlaying, setIsPlaying] = useState(false);
   const [previewTransition, setPreviewTransition] = useState(null);
   const [previewError, setPreviewError] = useState("");
+  const [normalizedVideoIds, setNormalizedVideoIds] = useState(() => new Set());
   const [exportError, setExportError] = useState("");
   const [exportMessage, setExportMessage] = useState("");
   const [isExporting, setIsExporting] = useState(false);
@@ -309,6 +315,7 @@ function EditorWorkspace({
 
     if (type === "video") {
       const probe = document.createElement("video");
+      let normalizedProbeRequested = false;
       const finishProbe = () => {
         probe.onloadedmetadata = null;
         probe.onerror = null;
@@ -337,10 +344,23 @@ function EditorWorkspace({
         );
       };
       probe.onerror = () => {
+        const unsupported = probe.error?.code === 4;
+        if (unsupported && asset._id && !normalizedProbeRequested) {
+          normalizedProbeRequested = true;
+          setNormalizedVideoIds((current) =>
+            current.has(asset._id) ? current : new Set(current).add(asset._id),
+          );
+          probe.src = getVideoPreviewUrl(asset, true);
+          probe.load();
+          return;
+        }
         finishProbe();
         setPreviewError("Could not read video duration. Set Clip length manually.");
       };
-      probe.src = getMediaUrl("video", asset);
+      probe.src = getVideoPreviewUrl(
+        asset,
+        normalizedVideoIds.has(asset._id),
+      );
       probe.load();
     }
   };
@@ -1004,7 +1024,14 @@ function EditorWorkspace({
                         ? `media-transition-outgoing transition-outgoing-${previewTransition.type}`
                         : "media-preloader"
                   }
-                  src={clip ? getMediaUrl("video", clip.asset) : undefined}
+                  src={
+                    clip
+                      ? getVideoPreviewUrl(
+                          clip.asset,
+                          normalizedVideoIds.has(clip.asset._id),
+                        )
+                      : undefined
+                  }
                   preload="auto"
                   controls={isActivePlayer}
                   muted={!isActivePlayer}
@@ -1042,14 +1069,27 @@ function EditorWorkspace({
                       advancePreview();
                     }
                   }}
-                  onError={() =>
-                    clip &&
+                  onError={(event) => {
+                    if (!clip) return;
+                    const unsupported =
+                      event.currentTarget.error?.code === 4;
+                    if (
+                      unsupported &&
+                      clip.asset._id &&
+                      !normalizedVideoIds.has(clip.asset._id)
+                    ) {
+                      setPreviewError("");
+                      setNormalizedVideoIds((current) =>
+                        new Set(current).add(clip.asset._id),
+                      );
+                      return;
+                    }
                     setPreviewError(
                       isActivePlayer
                         ? "Could not load the selected video."
                         : "Could not preload the next video.",
-                    )
-                  }
+                    );
+                  }}
                 />
               );
             })}

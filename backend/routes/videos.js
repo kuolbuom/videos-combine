@@ -4,6 +4,7 @@ const router = express.Router();
 const upload = require("../utils/videoUpload");
 const {
   uploadVideo,
+  getVideoPreview,
   getVideos,
   updateVideo,
   deleteVideo,
@@ -27,6 +28,7 @@ const receiveVideoUpload = (req, res, next) => {
 
 // Upload a video
 router.post("/upload", receiveVideoUpload, uploadVideo);
+router.get("/:id/preview", getVideoPreview);
 
 // Get all videos
 router.get("/", getVideos);
