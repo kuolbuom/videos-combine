@@ -639,7 +639,12 @@ function EditorWorkspace({
 
         exportStatus = await statusResponse.json();
         if (exportStatus.status === "failed") {
-          throw new Error(exportStatus.error || "Video export failed.");
+          const errorMessage = exportStatus.error || "Video export failed.";
+          const details =
+            typeof exportStatus.details === "string" && exportStatus.details
+              ? ` Details: ${exportStatus.details}`
+              : "";
+          throw new Error(`${errorMessage}${details}`);
         }
         if (exportStatus.status === "completed") break;
         if (!["queued", "processing"].includes(exportStatus.status)) {

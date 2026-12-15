@@ -45,6 +45,23 @@ const findFont = () => {
 const escapeFilterPath = (filePath) =>
   filePath.replace(/\\/g, "/").replace(/:/g, "\\:").replace(/'/g, "\\'");
 
+const getExportErrorDetails = (error, plan) => {
+  let details = error instanceof Error ? error.message : String(error);
+  const paths = [
+    uploadsRoot,
+    os.tmpdir(),
+    ffmpegPath,
+    plan.fontPath,
+    plan.soundtrackPath,
+    ...plan.normalizedClips.map((clip) => clip.filePath),
+  ].filter(Boolean);
+
+  for (const filePath of paths) {
+    details = details.split(filePath).join("[server path]");
+  }
+  return details.slice(-1200);
+};
+
 const createExportPlan = (body) => {
   const {
     clips,
@@ -444,6 +461,7 @@ const startExport = (req, res) => {
     } catch (error) {
       console.error("Video export failed:", error);
       job.error = "Video export failed. Check the media formats and try again.";
+      job.details = getExportErrorDetails(error, plan);
       job.status = "failed";
     } finally {
       activeExportJobs.delete(jobId);
@@ -469,6 +487,7 @@ const getExportJob = (req, res) => {
   return res.json({
     status: job.status,
     ...(job.error ? { error: job.error } : {}),
+    ...(job.details ? { details: job.details } : {}),
   });
 };
 
