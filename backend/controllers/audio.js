@@ -1,10 +1,11 @@
-const Audio = require("../models/audio");
+const { createMedia, listMedia } = require("../utils/mediaStore");
+const removeUploadedFiles = require("../utils/removeUploadedFiles");
 const createMediaManagement = require("../utils/mediaManagement");
 
 const {
   updateMedia: updateAudio,
   deleteMedia: deleteAudio,
-} = createMediaManagement(Audio, "");
+} = createMediaManagement("audio", "");
 
 // Upload audio
 const uploadAudio = async (req, res) => {
@@ -18,24 +19,27 @@ const uploadAudio = async (req, res) => {
     const { title, description } = req.body;
 
     if (!title || !title.trim()) {
+      await removeUploadedFiles([req.file.path], "audio");
       return res.status(400).json({
         error: "Audio title is required",
       });
     }
 
-    const audio = new Audio({
+    const savedAudio = await createMedia("audio", {
       title: title.trim(),
-      description: description || "",
+      description:
+        typeof description === "string" ? description.trim() : "",
       filename: req.file.filename,
       path: req.file.path,
       mimetype: req.file.mimetype,
     });
 
-    const savedAudio = await audio.save();
-
     res.status(201).json(savedAudio);
   } catch (error) {
     console.error("Audio upload error:", error);
+    if (req.file) {
+      await removeUploadedFiles([req.file.path], "audio");
+    }
 
     res.status(500).json({
       error: "Failed to upload audio",
@@ -46,7 +50,7 @@ const uploadAudio = async (req, res) => {
 // Get all audio files
 const getAudios = async (req, res) => {
   try {
-    const audios = await Audio.find({}).sort({ createdAt: -1 });
+    const audios = await listMedia("audio");
 
     res.json(audios);
   } catch (error) {

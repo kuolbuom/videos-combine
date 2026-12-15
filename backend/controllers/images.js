@@ -1,14 +1,14 @@
 const fs = require("fs");
 const path = require("path");
 const heicConvert = require("heic-convert");
-const Image = require("../models/images");
+const { createMedia, listMedia } = require("../utils/mediaStore");
 const createMediaManagement = require("../utils/mediaManagement");
 const removeUploadedFiles = require("../utils/removeUploadedFiles");
 
 const {
   updateMedia: updateImage,
   deleteMedia: deleteImage,
-} = createMediaManagement(Image, "");
+} = createMediaManagement("images", "");
 
 // Upload an image
 const uploadImage = async (req, res) => {
@@ -53,15 +53,13 @@ const uploadImage = async (req, res) => {
   }
 
   try {
-    const image = new Image({
-      title,
-      description,
+    const savedImage = await createMedia("images", {
+      title: title.trim(),
+      description: typeof description === "string" ? description.trim() : "",
       filename,
       path: filePath,
       contentType,
     });
-
-    const savedImage = await image.save();
 
     return res.status(201).json(savedImage);
   } catch (error) {
@@ -74,12 +72,12 @@ const uploadImage = async (req, res) => {
 // Get all images
 const getImages = async (req, res) => {
   try {
-    const images = await Image.find().sort({ createdAt: -1 });
-
+    const images = await listMedia("images");
     res.json(images);
   } catch (error) {
+    console.error("Could not retrieve images:", error);
     res.status(500).json({
-      error: error.message,
+      error: "Could not retrieve images.",
     });
   }
 };

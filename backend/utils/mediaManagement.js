@@ -1,11 +1,14 @@
 const fs = require("fs");
 const path = require("path");
-const mongoose = require("mongoose");
+const {
+  deleteMedia: removeMediaRecord,
+  updateMedia: updateMediaRecord,
+} = require("./mediaStore");
 const uploadsRoot = require("./uploadsDirectory");
 
-const createMediaManagement = (Model, folder) => {
+const createMediaManagement = (collection, folder) => {
   const updateMedia = async (req, res) => {
-    if (!mongoose.isValidObjectId(req.params.id)) {
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(req.params.id)) {
       return res.status(400).json({ error: "Invalid media ID." });
     }
 
@@ -21,11 +24,7 @@ const createMediaManagement = (Model, folder) => {
       const updates = { title: title.trim() };
       if (description !== undefined) updates.description = description.trim();
 
-      const media = await Model.findByIdAndUpdate(
-        req.params.id,
-        { $set: updates },
-        { new: true, runValidators: true },
-      );
+      const media = await updateMediaRecord(collection, req.params.id, updates);
       if (!media) {
         return res.status(404).json({ error: "Media was not found." });
       }
@@ -38,12 +37,12 @@ const createMediaManagement = (Model, folder) => {
   };
 
   const deleteMedia = async (req, res) => {
-    if (!mongoose.isValidObjectId(req.params.id)) {
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(req.params.id)) {
       return res.status(400).json({ error: "Invalid media ID." });
     }
 
     try {
-      const media = await Model.findByIdAndDelete(req.params.id);
+      const media = await removeMediaRecord(collection, req.params.id);
       if (!media) {
         return res.status(404).json({ error: "Media was not found." });
       }

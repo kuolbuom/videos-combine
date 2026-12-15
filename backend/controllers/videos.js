@@ -1,6 +1,6 @@
 const fs = require("fs");
 const path = require("path");
-const Video = require("../models/video");
+const { createMedia, findMedia, listMedia } = require("../utils/mediaStore");
 const createMediaManagement = require("../utils/mediaManagement");
 const { ffmpegPath, runFfmpeg } = require("../utils/ffmpeg");
 const removeUploadedFiles = require("../utils/removeUploadedFiles");
@@ -11,7 +11,7 @@ const previewConversions = new Map();
 const {
   updateMedia: updateVideo,
   deleteMedia: deleteVideo,
-} = createMediaManagement(Video, "videos");
+} = createMediaManagement("videos", "videos");
 
 const normalizeVideo = (inputPath, outputPath) =>
   runFfmpeg(
@@ -69,6 +69,13 @@ const uploadVideo = async (req, res) => {
     return res.status(400).json({ error: "Video file is required." });
   }
 
+  const title =
+    typeof req.body.title === "string" ? req.body.title.trim() : "";
+  if (!title) {
+    await removeUploadedFiles([req.file.path], "video");
+    return res.status(400).json({ error: "Title is required." });
+  }
+
   const normalizedFilename = `${path.parse(req.file.filename).name}-browser.mp4`;
   const normalizedPath = path.join(path.dirname(req.file.path), normalizedFilename);
   let filename = req.file.filename;
@@ -97,21 +104,22 @@ const uploadVideo = async (req, res) => {
   }
 
   try {
-    const video = new Video({
-      title: req.body.title,
-      description: req.body.description,
+    const savedVideo = await createMedia("videos", {
+      title,
+      description:
+        typeof req.body.description === "string"
+          ? req.body.description.trim()
+          : "",
       filename,
       path: filePath,
       mimetype,
-      size: req.file.size,
     });
-    const savedVideo = await video.save();
     if (filePath !== req.file.path) {
       await removeUploadedFiles([req.file.path], "video");
     }
     return res
       .status(201)
-      .json(warning ? { ...savedVideo.toObject(), warning } : savedVideo);
+      .json(warning ? { ...savedVideo, warning } : savedVideo);
   } catch (error) {
     console.error("Could not save uploaded video:", error);
     await removeUploadedFiles(
@@ -124,7 +132,7 @@ const uploadVideo = async (req, res) => {
 
 const getVideoPreview = async (req, res) => {
   try {
-    const video = await Video.findById(req.params.id);
+    const video = await findMedia("videos", req.params.id);
     if (!video) {
       return res.status(404).json({ error: "Video was not found." });
     }
@@ -178,10 +186,11 @@ const getVideoPreview = async (req, res) => {
 // Get all videos
 const getVideos = async (req, res) => {
   try {
-    const videos = await Video.find().sort({ createdAt: -1 });
+    const videos = await listMedia("videos");
     res.status(200).json(videos);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error("Could not retrieve videos:", error);
+    res.status(500).json({ error: "Could not retrieve videos." });
   }
 };
 

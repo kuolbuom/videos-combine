@@ -1,0 +1,36 @@
+{
+  "images": [],
+  "videos": [
+    {
+      "title": "first video",
+      "description": "describe",
+      "filename": "1797317095112-834021448.mp4",
+      "path": "C:\\Users\\Student\\Desktop\\image-sharing-app\\backend\\uploads\\videos\\1797317095112-834021448.mp4",
+      "mimetype": "video/mp4",
+      "_id": "9fef7de3-df70-4465-8587-eb7a2f08d334",
+      "createdAt": "2026-12-15T06:44:55.137Z",
+      "updatedAt": "2026-12-15T06:44:55.137Z"
+    },
+    {
+      "title": "boys are working",
+      "description": "describe",
+      "filename": "1797317122352-343876558.mp4",
+      "path": "C:\\Users\\Student\\Desktop\\image-sharing-app\\backend\\uploads\\videos\\1797317122352-343876558.mp4",
+      "mimetype": "video/mp4",
+      "_id": "98c8bbfc-1eb4-44c2-997e-248fafa534ce",
+      "createdAt": "2026-12-15T06:45:22.413Z",
+      "updatedAt": "2026-12-15T06:45:22.413Z"
+    },
+    {
+      "title": "my video",
+      "description": "describe",
+      "filename": "1797317154008-180820661.mp4",
+      "path": "C:\\Users\\Student\\Desktop\\image-sharing-app\\backend\\uploads\\videos\\1797317154008-180820661.mp4",
+      "mimetype": "video/mp4",
+      "_id": "2655e06c-b0aa-4113-866c-0bf6b6217518",
+      "createdAt": "2026-12-15T06:45:54.053Z",
+      "updatedAt": "2026-12-15T06:45:54.053Z"
+    }
+  ],
+  "audio": []
+}
