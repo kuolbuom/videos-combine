@@ -239,7 +239,8 @@ function EditorWorkspace({
       const nextVideoPlayer = videoPlayersRef.current[nextVideoSlot];
       setActiveVideoSlot(nextVideoSlot);
       if (isPlaying) {
-        nextVideoPlayer?.play().catch(() => {
+        nextVideoPlayer?.play().catch((error) => {
+          if (error?.name === "AbortError") return;
           setPreviewError("Your browser could not play this video.");
           setIsPlaying(false);
         });
@@ -316,7 +317,8 @@ function EditorWorkspace({
       return;
     }
 
-    player.play().catch(() => {
+    player.play().catch((error) => {
+      if (error?.name === "AbortError") return;
       setPreviewError("Your browser could not play this video.");
       setIsPlaying(false);
     });
@@ -1166,10 +1168,9 @@ function EditorWorkspace({
                       );
                       return;
                     }
+                    if (!isActivePlayer) return;
                     setPreviewError(
-                      isActivePlayer
-                        ? "Could not load the selected video."
-                        : "Could not preload the next video.",
+                      "Could not load the selected video.",
                     );
                   }}
                 />
