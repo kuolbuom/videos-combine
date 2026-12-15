@@ -4,6 +4,7 @@ const os = require("os");
 const path = require("path");
 const {
   ffmpegPath,
+  getMediaDimensions,
   hasAudioStream,
   runFfmpeg,
   supportsDrawtext,
@@ -49,6 +50,68 @@ const findFont = () => {
 
 const escapeFilterPath = (filePath) =>
   filePath.replace(/\\/g, "/").replace(/:/g, "\\:").replace(/'/g, "\\'");
+
+const getOutputDimensions = ({ width, height }) => {
+  const scale = 1280 / Math.max(width, height);
+  return {
+    width: Math.max(2, Math.round((width * scale) / 2) * 2),
+    height: Math.max(2, Math.round((height * scale) / 2) * 2),
+  };
+};
+
+const getCaptionCharacterWidth = (character) => {
+  if (/\s/u.test(character)) return 0.3;
+  if (/[ilI1|.,:;'`!]/u.test(character)) return 0.3;
+  if (/[MW@%&]/u.test(character)) return 0.95;
+  if (/[A-Z]/u.test(character)) return 0.72;
+  if (/[0-9]/u.test(character)) return 0.58;
+  if (/[mw]/u.test(character)) return 0.82;
+  if (/[fjt]/u.test(character)) return 0.38;
+  if (/[a-z]/u.test(character)) return 0.56;
+  return 1;
+};
+
+const wrapCaptionText = (text, frameWidth, fontSize = 42) => {
+  const maxLineWidth = Math.max(1, (frameWidth * 0.8) / fontSize);
+  const lines = [];
+  let line = "";
+  let lineWidth = 0;
+
+  for (const word of text.trim().split(/\s+/u)) {
+    const characters = Array.from(word);
+    const wordWidth = characters.reduce(
+      (width, character) => width + getCaptionCharacterWidth(character),
+      0,
+    );
+
+    if (
+      line &&
+      lineWidth + getCaptionCharacterWidth(" ") + wordWidth <= maxLineWidth
+    ) {
+      line += ` ${word}`;
+      lineWidth += getCaptionCharacterWidth(" ") + wordWidth;
+      continue;
+    }
+
+    if (line) lines.push(line);
+    line = "";
+    lineWidth = 0;
+
+    for (const character of characters) {
+      const characterWidth = getCaptionCharacterWidth(character);
+      if (line && lineWidth + characterWidth > maxLineWidth) {
+        lines.push(line);
+        line = "";
+        lineWidth = 0;
+      }
+      line += character;
+      lineWidth += characterWidth;
+    }
+  }
+
+  if (line) lines.push(line);
+  return lines.join("\n");
+};
 
 const getExportErrorDetails = (error, plan) => {
   const rawDetails = error instanceof Error ? error.message : String(error);
@@ -270,6 +333,9 @@ const renderExport = async (plan) => {
   try {
     workDirectory = await fs.promises.mkdtemp(path.join(os.tmpdir(), "media-studio-"));
     const outputPath = path.join(workDirectory, "export.mp4");
+    const outputDimensions = getOutputDimensions(
+      await getMediaDimensions(normalizedClips[0].filePath),
+    );
     const clipAudioAvailable = [];
     if (!soundtrackPath) {
       for (const clip of normalizedClips) {
@@ -299,23 +365,30 @@ const renderExport = async (plan) => {
 
       let chain =
         `[${index}:v]trim=duration=${clip.duration},setpts=PTS-STARTPTS,` +
-        "scale=1280:720:force_original_aspect_ratio=decrease," +
-        "pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p," +
+        `scale=${outputDimensions.width}:${outputDimensions.height}:force_original_aspect_ratio=decrease,` +
+        `pad=${outputDimensions.width}:${outputDimensions.height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p,` +
         `tpad=stop_mode=clone:stop_duration=${clip.duration},` +
         `trim=duration=${clip.duration},settb=AVTB`;
 
       clip.captions.forEach((caption, captionIndex) => {
-        const textFile = `caption-${index}-${captionIndex}.txt`;
-        fs.writeFileSync(
-          path.join(workDirectory, textFile),
-          caption.text.trim(),
-          "utf8",
+        const lines = wrapCaptionText(caption.text, outputDimensions.width).split(
+          "\n",
         );
-        chain +=
-          `,drawtext=fontfile='${escapeFilterPath(fontPath)}':` +
-          `textfile='${textFile}':fontcolor=white:fontsize=42:borderw=2:` +
-          "bordercolor=black:" +
-          `x=(w-text_w)/2:y=h-text_h-48:enable='between(t\\,${caption.start}\\,${caption.end})'`;
+        lines.forEach((line, lineIndex) => {
+          const textFile = `caption-${index}-${captionIndex}-${lineIndex}.txt`;
+          fs.writeFileSync(
+            path.join(workDirectory, textFile),
+            line,
+            "utf8",
+          );
+          const bottomOffset = 48 + (lines.length - lineIndex - 1) * 56;
+          chain +=
+            `,drawtext=fontfile='${escapeFilterPath(fontPath)}':` +
+            `textfile='${textFile}':fontcolor=white:fontsize=42:borderw=2:` +
+            "bordercolor=black:" +
+            `x=(w-text_w)/2:y=h-text_h-${bottomOffset}:` +
+            `enable='between(t\\,${caption.start}\\,${caption.end})'`;
+        });
       });
 
       const label = `clip${index}`;
@@ -421,7 +494,9 @@ const renderExport = async (plan) => {
       "-threads",
       "1",
       "-preset",
-      "veryfast",
+      "ultrafast",
+      "-crf",
+      "23",
       "-pix_fmt",
       "yuv420p",
       "-r",
@@ -534,4 +609,9 @@ const downloadExport = (req, res) => {
   });
 };
 
-module.exports = { startExport, getExportJob, downloadExport };
+module.exports = {
+  startExport,
+  getExportJob,
+  downloadExport,
+  wrapCaptionText,
+};

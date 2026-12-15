@@ -140,6 +140,13 @@ button:disabled {
   font-size: 14px;
 }
 
+.video-upload-progress {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+  accent-color: #7259ee;
+}
+
 .workspace {
   display: flex;
   flex-direction: column;
@@ -401,6 +408,9 @@ button:disabled {
   position: relative;
   display: grid;
   aspect-ratio: 16 / 9;
+  width: 100%;
+  max-height: 70vh;
+  margin-inline: auto;
   min-height: 220px;
   overflow: hidden;
   place-items: center;
@@ -421,9 +431,10 @@ button:disabled {
 
 .caption-overlay {
   position: absolute;
-  right: 6%;
+  right: auto;
   bottom: 7%;
-  left: 6%;
+  left: 10%;
+  width: 80%;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -433,6 +444,8 @@ button:disabled {
 }
 
 .caption-overlay span {
+  box-sizing: border-box;
+  width: 100%;
   max-width: 100%;
   color: #fff;
   font-size: clamp(14px, 2.2vw, 24px);

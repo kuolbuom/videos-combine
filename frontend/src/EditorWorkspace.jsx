@@ -66,6 +66,7 @@ function EditorWorkspace({
   const [previewTransition, setPreviewTransition] = useState(null);
   const [previewError, setPreviewError] = useState("");
   const [normalizedVideoIds, setNormalizedVideoIds] = useState(() => new Set());
+  const [clipAspectRatios, setClipAspectRatios] = useState({});
   const [exportError, setExportError] = useState("");
   const [exportMessage, setExportMessage] = useState("");
   const [isExporting, setIsExporting] = useState(false);
@@ -97,6 +98,24 @@ function EditorWorkspace({
     videoPlayersRef.current.forEach((player) => player?.pause());
   };
   const defaultCrop = { top: 0, right: 0, bottom: 0, left: 0 };
+  const projectAspectRatio =
+    clipAspectRatios[timeline[0]?.id] || 16 / 9;
+  const previewStageMaxHeight = Math.min(window.innerHeight * 0.7, 720);
+  const previewStageStyle = {
+    aspectRatio: projectAspectRatio,
+    maxWidth: `${Math.min(
+      window.innerWidth * 0.9,
+      previewStageMaxHeight * projectAspectRatio,
+    )}px`,
+  };
+
+  const updateClipAspectRatio = (clipId, width, height) => {
+    if (width <= 0 || height <= 0) return;
+    setClipAspectRatios((current) => ({
+      ...current,
+      [clipId]: width / height,
+    }));
+  };
 
   const assetGroups = [
     { type: "image", label: "Images", assets: images },
@@ -349,6 +368,7 @@ function EditorWorkspace({
       probe.preload = "metadata";
       probe.onloadedmetadata = () => {
         const sourceDuration = probe.duration;
+        updateClipAspectRatio(id, probe.videoWidth, probe.videoHeight);
         finishProbe();
         if (!Number.isFinite(sourceDuration) || sourceDuration <= 0) {
           setPreviewError("Could not read video duration. Set Clip length manually.");
@@ -421,6 +441,11 @@ function EditorWorkspace({
     clearPreviewTransition();
     pauseVideoPlayers();
     setTimeline(remaining);
+    setClipAspectRatios((current) => {
+      const next = { ...current };
+      delete next[removedClipId];
+      return next;
+    });
     setTransitions((current) =>
       Object.fromEntries(
         Object.entries(current).filter(
@@ -491,6 +516,7 @@ function EditorWorkspace({
     setHasStartedSequence(false);
     pendingSoundtrackSeekRef.current = null;
     setCropByClip({});
+    setClipAspectRatios({});
     setCaptions([]);
     setPreviewError("");
     setExportError("");
@@ -1034,13 +1060,20 @@ function EditorWorkspace({
             </span>
           </div>
 
-          <div className="preview-stage">
+          <div className="preview-stage" style={previewStageStyle}>
             {activeClip?.type === "image" ? (
               <div className="image-crop-viewport">
                 <img
                   className="preview-media"
                   src={getMediaUrl("image", activeClip.asset)}
                   alt={activeClip.asset.title}
+                  onLoad={(event) =>
+                    updateClipAspectRatio(
+                      activeClip.id,
+                      event.currentTarget.naturalWidth,
+                      event.currentTarget.naturalHeight,
+                    )
+                  }
                   style={{
                     clipPath: `inset(${activeCrop.top}% ${activeCrop.right}% ${activeCrop.bottom}% ${activeCrop.left}%)`,
                   }}
@@ -1592,8 +1625,9 @@ function EditorWorkspace({
       </section>
 
       <p className="export-note">
-        MP4 export renders your clips, soundtrack, and timed text overlays into
-        a 720p video. Selected transitions overlap clips by 0.15 seconds.
+        MP4 export follows the first clip’s orientation, preserves the full
+        image, and renders up to 1280 pixels on its longest side. Selected
+        transitions overlap clips by 0.15 seconds.
       </p>
     </main>
   );

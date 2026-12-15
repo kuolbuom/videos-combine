@@ -15,6 +15,9 @@ const MEDIA_LABELS = {
   video: "Video",
   audio: "Audio",
 };
+const MAX_VIDEO_UPLOAD_SIZE = 100 * 1024 * 1024;
+const VIDEO_CHUNK_SIZE = 4 * 1024 * 1024;
+const CHUNKED_UPLOAD_THRESHOLD = 8 * 1024 * 1024;
 
 // Video preview component
 function VideoPreview({ preview }) {
@@ -57,6 +60,7 @@ function App() {
   const [videoTitle, setVideoTitle] = useState("");
   const [videoDescription, setVideoDescription] = useState("");
   const [videoUploading, setVideoUploading] = useState(false);
+  const [videoUploadProgress, setVideoUploadProgress] = useState(0);
   const [videoPreview, setVideoPreview] = useState("");
   const videoPreviewUrl = useRef("");
 
@@ -284,20 +288,81 @@ function App() {
       return;
     }
 
-    const formData = new FormData();
+    if (video.size > MAX_VIDEO_UPLOAD_SIZE) {
+      setMessage("Videos must be 100 MB or smaller.");
+      return;
+    }
 
-    formData.append("title", videoTitle);
-    formData.append("description", videoDescription);
-    formData.append("video", video);
-
+    let activeUploadId;
     try {
       setVideoUploading(true);
-      setMessage("Uploading video...");
+      setVideoUploadProgress(0);
+      let response;
+      if (video.size > CHUNKED_UPLOAD_THRESHOLD) {
+        setMessage("Starting video upload...");
+        const sessionResponse = await axios.post(
+          `${API_URL}/api/videos/upload/chunks`,
+          {
+            fileName: video.name,
+            fileSize: video.size,
+            mimetype: video.type,
+          },
+        );
+        const { uploadId, chunkSize } = sessionResponse.data;
+        activeUploadId = uploadId;
+        if (
+          typeof uploadId !== "string" ||
+          !uploadId ||
+          chunkSize !== VIDEO_CHUNK_SIZE
+        ) {
+          throw new Error("The server returned invalid video upload details.");
+        }
 
-      const response = await axios.post(
-        `${API_URL}/api/videos/upload`,
-        formData,
-      );
+        const chunkCount = Math.ceil(video.size / chunkSize);
+        for (let index = 0; index < chunkCount; index += 1) {
+          const start = index * chunkSize;
+          const end = Math.min(start + chunkSize, video.size);
+          const chunkForm = new FormData();
+          chunkForm.append(
+            "chunk",
+            video.slice(start, end),
+            `${video.name}.part-${index}`,
+          );
+          await axios.put(
+            `${API_URL}/api/videos/upload/chunks/${encodeURIComponent(uploadId)}/${index}`,
+            chunkForm,
+            {
+              onUploadProgress: (progressEvent) => {
+                const loaded = Math.min(
+                  end,
+                  start + (progressEvent.loaded || 0),
+                );
+                const progress = Math.floor((loaded / video.size) * 100);
+                setVideoUploadProgress(progress);
+                setMessage(`Uploading video: ${progress}%`);
+              },
+            },
+          );
+          setVideoUploadProgress(Math.floor((end / video.size) * 100));
+        }
+
+        setMessage("Finishing video upload...");
+        response = await axios.post(
+          `${API_URL}/api/videos/upload/chunks/${encodeURIComponent(uploadId)}/complete`,
+          { title: videoTitle, description: videoDescription },
+        );
+        activeUploadId = undefined;
+      } else {
+        const formData = new FormData();
+        formData.append("title", videoTitle);
+        formData.append("description", videoDescription);
+        formData.append("video", video);
+        setMessage("Uploading video...");
+        response = await axios.post(
+          `${API_URL}/api/videos/upload`,
+          formData,
+        );
+      }
 
       setVideos((previousVideos) => [response.data, ...previousVideos]);
 
@@ -314,6 +379,15 @@ function App() {
       setMessage(response.data.warning || "Video successfully uploaded!");
     } catch (error) {
       console.error("Video upload error:", error);
+      if (typeof activeUploadId === "string" && activeUploadId) {
+        await axios
+          .delete(
+            `${API_URL}/api/videos/upload/chunks/${encodeURIComponent(activeUploadId)}`,
+          )
+          .catch((cleanupError) => {
+            console.error("Could not clean up incomplete video upload:", cleanupError);
+          });
+      }
       const serverError = error.response?.data?.error;
       const status = error.response?.status;
       setMessage(
@@ -326,6 +400,7 @@ function App() {
       );
     } finally {
       setVideoUploading(false);
+      setVideoUploadProgress(0);
     }
   };
 
@@ -486,6 +561,14 @@ function App() {
               </div>
 
               {video && <VideoPreview preview={videoPreview} />}
+              {videoUploading && (
+                <progress
+                  className="video-upload-progress"
+                  value={videoUploadProgress}
+                  max="100"
+                  aria-label="Video upload progress"
+                />
+              )}
 
               <br />
 

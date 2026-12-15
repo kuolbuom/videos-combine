@@ -28,4 +28,15 @@ selected. A selected soundtrack is used instead of the clips' original audio.
 Caption exports require an FFmpeg build with the `drawtext` filter and
 `libfreetype`. The backend checks available FFmpeg executables and prefers one
 with `drawtext`; if none is available, set `FFMPEG_PATH` to a compatible FFmpeg
-binary on the production host.
+binary on the production host. Caption lines wrap and stay centered within 80%
+of the output frame width.
+
+Video uploads support files up to 100 MiB. Larger browser uploads are sent in
+4 MiB chunks to work around common per-request limits; incomplete chunks are
+pruned on a later upload after 24 hours or removed when the browser cancels an
+upload. Uploading stores the original video without transcoding; unsupported
+browser previews are normalized only when needed.
+
+Exports match the first clip's aspect ratio, preserve full frames, and scale the
+longest side to 1280 pixels. H.264 uses the `ultrafast` preset to reduce render
+time while keeping the existing single-thread resource limit.

@@ -4,33 +4,34 @@
     {
       "title": "first video",
       "description": "describe",
-      "filename": "1797317095112-834021448.mp4",
-      "path": "C:\\Users\\Student\\Desktop\\image-sharing-app\\backend\\uploads\\videos\\1797317095112-834021448.mp4",
+      "filename": "1797325226872-850533078.mp4",
+      "path": "C:\\Users\\Student\\Desktop\\image-sharing-app\\backend\\uploads\\videos\\1797325226872-850533078.mp4",
       "mimetype": "video/mp4",
-      "_id": "9fef7de3-df70-4465-8587-eb7a2f08d334",
-      "createdAt": "2026-12-15T06:44:55.137Z",
-      "updatedAt": "2026-12-15T06:44:55.137Z"
+      "_id": "1a0853b0-d3fa-4fbb-bee7-dbd8f1c10871",
+      "createdAt": "2026-12-15T09:00:26.881Z",
+      "updatedAt": "2026-12-15T09:00:26.881Z"
     },
     {
-      "title": "boys are working",
-      "description": "describe",
-      "filename": "1797317122352-343876558.mp4",
-      "path": "C:\\Users\\Student\\Desktop\\image-sharing-app\\backend\\uploads\\videos\\1797317122352-343876558.mp4",
+      "title": "first video",
+      "description": "fsffds",
+      "filename": "1797325392723-292499123.mp4",
+      "path": "C:\\Users\\Student\\Desktop\\image-sharing-app\\backend\\uploads\\videos\\1797325392723-292499123.mp4",
       "mimetype": "video/mp4",
-      "_id": "98c8bbfc-1eb4-44c2-997e-248fafa534ce",
-      "createdAt": "2026-12-15T06:45:22.413Z",
-      "updatedAt": "2026-12-15T06:45:22.413Z"
-    },
-    {
-      "title": "my video",
-      "description": "describe",
-      "filename": "1797317154008-180820661.mp4",
-      "path": "C:\\Users\\Student\\Desktop\\image-sharing-app\\backend\\uploads\\videos\\1797317154008-180820661.mp4",
-      "mimetype": "video/mp4",
-      "_id": "2655e06c-b0aa-4113-866c-0bf6b6217518",
-      "createdAt": "2026-12-15T06:45:54.053Z",
-      "updatedAt": "2026-12-15T06:45:54.053Z"
+      "_id": "24b4b09f-2c06-400e-8e62-e9f1e400fad8",
+      "createdAt": "2026-12-15T09:03:12.753Z",
+      "updatedAt": "2026-12-15T09:03:12.753Z"
     }
   ],
-  "audio": []
+  "audio": [
+    {
+      "title": "Test audio now",
+      "description": "describe",
+      "filename": "1797325260792-912250089.mp3",
+      "path": "C:\\Users\\Student\\Desktop\\image-sharing-app\\backend\\uploads\\1797325260792-912250089.mp3",
+      "mimetype": "audio/mpeg",
+      "_id": "f80f3306-a612-42f6-ab65-c31c205997fe",
+      "createdAt": "2026-12-15T09:01:01.844Z",
+      "updatedAt": "2026-12-15T09:01:01.844Z"
+    }
+  ]
 }

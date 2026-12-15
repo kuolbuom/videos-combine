@@ -82,4 +82,43 @@ const hasAudioStream = (filePath) =>
     });
   });
 
-module.exports = { ffmpegPath, hasAudioStream, runFfmpeg, supportsDrawtext };
+const getMediaDimensions = (filePath) =>
+  new Promise((resolve, reject) => {
+    const process = spawn(ffmpegPath, ["-hide_banner", "-i", filePath], {
+      windowsHide: true,
+    });
+    let output = "";
+
+    process.stderr.on("data", (chunk) => {
+      output = `${output}${chunk}`.slice(-16000);
+    });
+    process.on("error", reject);
+    process.on("close", (code) => {
+      const match = output.match(
+        /Stream #\d+:\d+(?:\[[^\]]+\])?(?:\([^)]*\))?: Video:.*?\b(\d{2,5})x(\d{2,5})\b/i,
+      );
+      if (!match) {
+        reject(new Error(output || `FFmpeg media probe exited with code ${code}`));
+        return;
+      }
+
+      let width = Number(match[1]);
+      let height = Number(match[2]);
+      const rotationMatch =
+        output.match(/rotation of (-?\d+(?:\.\d+)?) degrees/i) ||
+        output.match(/rotate\s*:\s*(-?\d+(?:\.\d+)?)/i);
+      if (rotationMatch && Math.abs(Math.round(Number(rotationMatch[1])) % 180) === 90) {
+        [width, height] = [height, width];
+      }
+
+      resolve({ width, height });
+    });
+  });
+
+module.exports = {
+  ffmpegPath,
+  getMediaDimensions,
+  hasAudioStream,
+  runFfmpeg,
+  supportsDrawtext,
+};
