@@ -2,7 +2,12 @@ const { randomUUID } = require("crypto");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { ffmpegPath, hasAudioStream, runFfmpeg } = require("../utils/ffmpeg");
+const {
+  ffmpegPath,
+  hasAudioStream,
+  runFfmpeg,
+  supportsDrawtext,
+} = require("../utils/ffmpeg");
 const uploadsRoot = require("../utils/uploadsDirectory");
 
 const transitionDuration = 0.15;
@@ -46,7 +51,20 @@ const escapeFilterPath = (filePath) =>
   filePath.replace(/\\/g, "/").replace(/:/g, "\\:").replace(/'/g, "\\'");
 
 const getExportErrorDetails = (error, plan) => {
-  let details = error instanceof Error ? error.message : String(error);
+  const rawDetails = error instanceof Error ? error.message : String(error);
+  const errorLines = rawDetails
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const usefulLines = errorLines.filter(
+    (line) =>
+      !/^(?:ffmpeg version|built with|configuration:|duration:|input #|stream #|failed to set value .* for option)/i.test(
+        line,
+      ),
+  );
+  let details = (usefulLines.length ? usefulLines : errorLines)
+    .slice(-6)
+    .join("\n");
   const paths = [
     uploadsRoot,
     os.tmpdir(),
@@ -219,6 +237,13 @@ const createExportPlan = (body) => {
 
   if (!ffmpegPath) {
     return { status: 500, error: "The video renderer is unavailable on this server." };
+  }
+  if (captions.length > 0 && !supportsDrawtext) {
+    return {
+      status: 500,
+      error:
+        "The video renderer does not support captions. Configure FFmpeg with drawtext and libfreetype.",
+    };
   }
 
   return {

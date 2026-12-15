@@ -1,4 +1,4 @@
-const { spawn } = require("child_process");
+const { spawn, spawnSync } = require("child_process");
 const fs = require("fs");
 const ffmpegStaticPath = require("ffmpeg-static");
 
@@ -9,15 +9,35 @@ const candidates = [
   "/usr/local/bin/ffmpeg",
 ].filter(Boolean);
 
-const ffmpegPath = candidates.find((candidate) => {
-  if (candidate === "ffmpeg") return true;
+const probeCandidate = (candidate) => {
   try {
-    fs.accessSync(candidate, fs.constants.F_OK | fs.constants.X_OK);
-    return true;
+    if (candidate !== "ffmpeg") {
+      fs.accessSync(candidate, fs.constants.F_OK | fs.constants.X_OK);
+    }
+    const result = spawnSync(candidate, ["-hide_banner", "-filters"], {
+      encoding: "utf8",
+      timeout: 5000,
+      windowsHide: true,
+    });
+    if (result.error || result.status !== 0) return null;
+
+    return {
+      path: candidate,
+      supportsDrawtext: /\bdrawtext\s+V->V\b/.test(
+        `${result.stdout || ""}\n${result.stderr || ""}`,
+      ),
+    };
   } catch {
-    return false;
+    return null;
   }
-});
+};
+
+const availableCandidates = candidates.map(probeCandidate).filter(Boolean);
+const selectedCandidate =
+  availableCandidates.find((candidate) => candidate.supportsDrawtext) ||
+  availableCandidates[0];
+const ffmpegPath = selectedCandidate?.path;
+const supportsDrawtext = selectedCandidate?.supportsDrawtext || false;
 
 const runFfmpeg = (args, cwd) =>
   new Promise((resolve, reject) => {
@@ -62,4 +82,4 @@ const hasAudioStream = (filePath) =>
     });
   });
 
-module.exports = { ffmpegPath, hasAudioStream, runFfmpeg };
+module.exports = { ffmpegPath, hasAudioStream, runFfmpeg, supportsDrawtext };

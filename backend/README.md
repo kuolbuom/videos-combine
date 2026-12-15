@@ -24,3 +24,8 @@ temporary export files are held by that instance. Completed exports expire after
 
 Exports preserve audio embedded in video clips when no separate soundtrack is
 selected. A selected soundtrack is used instead of the clips' original audio.
+
+Caption exports require an FFmpeg build with the `drawtext` filter and
+`libfreetype`. The backend checks available FFmpeg executables and prefers one
+with `drawtext`; if none is available, set `FFMPEG_PATH` to a compatible FFmpeg
+binary on the production host.
