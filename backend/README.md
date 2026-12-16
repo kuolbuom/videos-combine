@@ -6,6 +6,11 @@ persistent disk and set `UPLOADS_DIR` to its mount path before starting the
 backend. The default `backend/uploads` directory is suitable for local
 development but may be erased by production redeploys or instance restarts.
 
+The editor's current timeline, captions, transitions, crop settings, and
+soundtrack selection are autosaved to `.current-project.json` in the same
+directory. This is one shared project for the single backend instance; mount
+persistent storage to keep it across restarts and redeploys.
+
 All uploads, media URLs, previews, deletes, and exports use the configured
 directory. If files were already lost from an ephemeral production filesystem,
 they must be uploaded again after persistent storage is configured.

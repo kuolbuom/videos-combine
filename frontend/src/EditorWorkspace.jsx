@@ -50,6 +50,9 @@ function EditorWorkspace({
   images,
   videos,
   audios,
+  savedProject,
+  isProjectLoaded,
+  onSaveProject,
   onLoadSavedMedia,
   isLoadingLibrary,
   onUpdateMedia,
@@ -73,6 +76,9 @@ function EditorWorkspace({
   const [cropByClip, setCropByClip] = useState({});
   const [captions, setCaptions] = useState([]);
   const [captionError, setCaptionError] = useState(null);
+  const [isProjectHydrated, setIsProjectHydrated] = useState(false);
+  const [projectSaveStatus, setProjectSaveStatus] = useState("saved");
+  const [projectSaveError, setProjectSaveError] = useState("");
   const [editingAssetKey, setEditingAssetKey] = useState("");
   const [editingAssetTitle, setEditingAssetTitle] = useState("");
   const [editingAssetDescription, setEditingAssetDescription] = useState("");
@@ -94,6 +100,9 @@ function EditorWorkspace({
   const imageElapsedAtRef = useRef(0);
   const pendingSoundtrackSeekRef = useRef(null);
   const videoEndTimerRef = useRef(null);
+  const projectHydratedRef = useRef(false);
+  const projectSaveQueueRef = useRef(Promise.resolve());
+  const projectSaveVersionRef = useRef(0);
   const pauseVideoPlayers = () => {
     videoPlayersRef.current.forEach((player) => player?.pause());
   };
@@ -170,6 +179,162 @@ function EditorWorkspace({
   const transitionCrop = previewTransition?.fromClip.type === "image"
     ? cropByClip[previewTransition.fromClip.id] || defaultCrop
     : defaultCrop;
+
+  useEffect(() => {
+    if (
+      !isProjectLoaded ||
+      isLoadingLibrary ||
+      projectHydratedRef.current
+    ) {
+      return;
+    }
+
+    const assetsById = new Map([
+      ...images.map((asset) => [`image:${asset._id}`, asset]),
+      ...videos.map((asset) => [`video:${asset._id}`, asset]),
+    ]);
+    const restoredTimeline = (savedProject?.timeline || []).flatMap((clip) => {
+      const asset = assetsById.get(`${clip.type}:${clip.assetId}`);
+      if (!asset) return [];
+      return [{
+        id: clip.id,
+        type: clip.type,
+        asset,
+        duration: clip.duration,
+      }];
+    });
+    const restoredClipIds = new Set(restoredTimeline.map((clip) => clip.id));
+    const restoredActiveClipId = restoredClipIds.has(savedProject?.activeClipId)
+      ? savedProject.activeClipId
+      : restoredTimeline[0]?.id || "";
+    const adjacentTransitionKeys = new Set(
+      restoredTimeline.slice(0, -1).map((clip, index) =>
+        getTransitionKey(clip.id, restoredTimeline[index + 1].id),
+      ),
+    );
+
+    setTimeline(restoredTimeline);
+    setTransitions(
+      Object.fromEntries(
+        Object.entries(savedProject?.transitions || {}).filter(([key]) =>
+          adjacentTransitionKeys.has(key),
+        ),
+      ),
+    );
+    setActiveClipId(restoredActiveClipId);
+    setSoundtrackId(
+      audios.some((audio) => audio._id === savedProject?.soundtrackId)
+        ? savedProject.soundtrackId
+        : "",
+    );
+    setSoundtrackOffset(savedProject?.soundtrackOffset || 0);
+    setCropByClip(
+      Object.fromEntries(
+        Object.entries(savedProject?.cropByClip || {}).filter(([clipId]) =>
+          restoredClipIds.has(clipId),
+        ),
+      ),
+    );
+    setCaptions(
+      (savedProject?.captions || []).filter((caption) =>
+        restoredClipIds.has(caption.clipId),
+      ),
+    );
+    setClipPlayback({ clipId: restoredActiveClipId, time: 0 });
+    setActiveVideoSlot(0);
+    setClipAspectRatios({});
+    setHasStartedSequence(false);
+    setProjectSaveStatus("saved");
+    setProjectSaveError("");
+    setIsProjectHydrated(true);
+    projectHydratedRef.current = true;
+  }, [
+    audios,
+    images,
+    isLoadingLibrary,
+    isProjectLoaded,
+    savedProject,
+    videos,
+  ]);
+
+  useEffect(() => {
+    if (!projectHydratedRef.current || !isProjectLoaded) return undefined;
+
+    const clipIds = new Set(timeline.map((clip) => clip.id));
+    const adjacentTransitionKeys = new Set(
+      timeline.slice(0, -1).map((clip, index) =>
+        getTransitionKey(clip.id, timeline[index + 1].id),
+      ),
+    );
+    const project = {
+      version: 1,
+      timeline: timeline.map((clip) => ({
+        id: clip.id,
+        type: clip.type,
+        assetId: clip.asset._id,
+        duration: clip.duration,
+      })),
+      transitions: Object.fromEntries(
+        Object.entries(transitions).filter(([key]) =>
+          adjacentTransitionKeys.has(key),
+        ),
+      ),
+      activeClipId: clipIds.has(activeClipId) ? activeClipId : "",
+      soundtrackId: audios.some((audio) => audio._id === soundtrackId)
+        ? soundtrackId
+        : "",
+      soundtrackOffset,
+      cropByClip: Object.fromEntries(
+        Object.entries(cropByClip).filter(([clipId]) => clipIds.has(clipId)),
+      ),
+      captions: captions.filter((caption) => clipIds.has(caption.clipId)),
+    };
+    const saveVersion = ++projectSaveVersionRef.current;
+    let cancelled = false;
+    setProjectSaveStatus("pending");
+    setProjectSaveError("");
+    const saveTimer = window.setTimeout(() => {
+      setProjectSaveStatus("saving");
+      const saveOperation = projectSaveQueueRef.current
+        .catch(() => {})
+        .then(() => onSaveProject(project));
+      projectSaveQueueRef.current = saveOperation;
+      saveOperation
+        .then(() => {
+          if (!cancelled && saveVersion === projectSaveVersionRef.current) {
+            setProjectSaveStatus("saved");
+          }
+        })
+        .catch((error) => {
+          console.error("Could not autosave project:", error);
+          if (!cancelled && saveVersion === projectSaveVersionRef.current) {
+            setProjectSaveStatus("error");
+            setProjectSaveError(
+              error?.response?.data?.error ||
+                (error instanceof Error
+                  ? error.message
+                  : "Could not save the project."),
+            );
+          }
+        });
+    }, 500);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(saveTimer);
+    };
+  }, [
+    activeClipId,
+    audios,
+    captions,
+    cropByClip,
+    isProjectLoaded,
+    onSaveProject,
+    soundtrackId,
+    soundtrackOffset,
+    timeline,
+    transitions,
+  ]);
 
   const getClipStartTime = useCallback(
     (index, clips = timeline) =>
@@ -828,6 +993,7 @@ function EditorWorkspace({
           <h2>Editor workspace</h2>
           <p className="muted">
             Arrange your media, add timed text overlays, and export an MP4.
+            Starting a new project keeps your media library.
           </p>
         </div>
         <div className="workspace-heading-actions">
@@ -1122,6 +1288,14 @@ function EditorWorkspace({
                   playsInline
                   aria-hidden={!isActivePlayer}
                   tabIndex={isActivePlayer ? 0 : -1}
+                  onLoadedMetadata={(event) => {
+                    if (!clip) return;
+                    updateClipAspectRatio(
+                      clip.id,
+                      event.currentTarget.videoWidth,
+                      event.currentTarget.videoHeight,
+                    );
+                  }}
                   onEnded={(event) => {
                     if (!isActivePlayer || !activeClip) return;
                     const endedAt = event.currentTarget.currentTime;
@@ -1209,6 +1383,26 @@ function EditorWorkspace({
           {exportMessage && (
             <p className="status-message success-message" role="status">
               {exportMessage}
+            </p>
+          )}
+          {projectSaveStatus === "saving" && (
+            <p className="status-message" role="status">
+              Saving project...
+            </p>
+          )}
+          {projectSaveStatus === "pending" && (
+            <p className="status-message" role="status">
+              Unsaved changes.
+            </p>
+          )}
+          {projectSaveStatus === "saved" && isProjectHydrated && (
+            <p className="status-message success-message" role="status">
+              Project saved.
+            </p>
+          )}
+          {projectSaveError && (
+            <p className="status-message error-message" role="alert">
+              Project autosave failed: {projectSaveError}
             </p>
           )}
 

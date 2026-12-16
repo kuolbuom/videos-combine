@@ -71,6 +71,8 @@ function App() {
   const [audioDescription, setAudioDescription] = useState("");
   const [audioUploading, setAudioUploading] = useState(false);
   const [loadingLibrary, setLoadingLibrary] = useState(true);
+  const [savedProject, setSavedProject] = useState(null);
+  const [isProjectLoaded, setIsProjectLoaded] = useState(false);
 
   // Shared message state
   const [message, setMessage] = useState("");
@@ -100,36 +102,52 @@ function App() {
     };
   }, []);
 
+  const fetchSavedProject = useCallback(async () => {
+    const response = await axios.get(`${API_URL}/api/projects/current`);
+    return response.data.project;
+  }, []);
+
   const handleLoadSavedMedia = useCallback(async () => {
     try {
       setLoadingLibrary(true);
-      const savedMedia = await fetchSavedMedia();
+      const [savedMedia, project] = await Promise.all([
+        fetchSavedMedia(),
+        fetchSavedProject(),
+      ]);
       setImages(savedMedia.images);
       setVideos(savedMedia.videos);
       setAudios(savedMedia.audios);
+      setSavedProject(project);
+      setIsProjectLoaded(true);
       setMessage("");
     } catch (error) {
-      console.error("Could not load saved media:", error);
-      setMessage("Could not load saved media. Please try again.");
+      console.error("Could not load saved media and project:", error);
+      setMessage("Could not load saved media and project. Please try again.");
     } finally {
       setLoadingLibrary(false);
     }
-  }, [fetchSavedMedia]);
+  }, [fetchSavedMedia, fetchSavedProject]);
+
+  const handleSaveProject = useCallback(async (project) => {
+    await axios.put(`${API_URL}/api/projects/current`, project);
+  }, []);
 
   useEffect(() => {
     let active = true;
-    fetchSavedMedia()
-      .then((savedMedia) => {
+    Promise.all([fetchSavedMedia(), fetchSavedProject()])
+      .then(([savedMedia, project]) => {
         if (!active) return;
         setImages(savedMedia.images);
         setVideos(savedMedia.videos);
         setAudios(savedMedia.audios);
+        setSavedProject(project);
+        setIsProjectLoaded(true);
         setMessage("");
       })
       .catch((error) => {
         if (!active) return;
-        console.error("Could not load saved media:", error);
-        setMessage("Could not load saved media. Please try again.");
+        console.error("Could not load saved media and project:", error);
+        setMessage("Could not load saved media and project. Please try again.");
       })
       .finally(() => {
         if (active) setLoadingLibrary(false);
@@ -138,7 +156,7 @@ function App() {
     return () => {
       active = false;
     };
-  }, [fetchSavedMedia]);
+  }, [fetchSavedMedia, fetchSavedProject]);
 
   const handleUpdateMedia = async (type, mediaId, details) => {
     try {
@@ -188,9 +206,6 @@ function App() {
   };
 
   const startNewProject = () => {
-    setImages([]);
-    setVideos([]);
-    setAudios([]);
     setMessage("");
   };
 
@@ -638,6 +653,9 @@ function App() {
         images={images}
         videos={videos}
         audios={audios}
+        savedProject={savedProject}
+        isProjectLoaded={isProjectLoaded}
+        onSaveProject={handleSaveProject}
         onLoadSavedMedia={handleLoadSavedMedia}
         isLoadingLibrary={loadingLibrary}
         onUpdateMedia={handleUpdateMedia}
